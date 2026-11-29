@@ -59,7 +59,8 @@ Needs Anki 2.1.50 or later.
 
    ![The add-on's setup dialog: a checkbox per card type, grouped by note type](docs/screenshots/addon-dialog.webp)
 
-4. Study as usual: on the answer side a small train chip appears bottom-left. Click it to open the game.
+4. Study as usual: on the answer side a small tab shows on the screen's right edge. Click it and the train chip
+   slides out; click the chip to open the game.
 
 The add-on keeps `_densha.js` up to date: a newer add-on replaces an older script (never a newer one), and your
 phone gets the new script through sync. **Tools → でんしゃ たび → Remove the train from all note types** takes it
@@ -88,7 +89,8 @@ Needs AnkiDroid 2.23 or later; Android 11 or later is recommended for the emoji.
 2. In AnkiDroid's settings, turn on the **new study screen** (Settings → New study screen), and turn on
    **"localStorage in Study Screen"** (Settings → Advanced, under Workarounds). The game saves there; without it
    the card shows a one-line reminder instead of the game.
-3. Sync, and study: a small train chip appears bottom-left on the answer side. Tap it to open the game.
+3. Sync, and study: on the answer side a small tab shows on the screen's right edge. Tap it and the train chip
+   slides out; tap the chip to open the game. The tab can be dragged up and down, or over to the left edge.
 
 The Klee One fonts `_kleeone-regular.ttf` / `_kleeone-semibold.ttf` are used if they're in the media folder (the
 sample deck brings them); otherwise the game uses the phone's font.
@@ -104,6 +106,11 @@ sample deck brings them); otherwise the game uses the phone's font.
   the answer again or undoing pays nothing. The game can't see which answer button was pressed, so it rewards
   studying, not right answers.
 - It can share a card with other card games (it uses `#densha`, `dt-` classes and the `densha-tabi` storage key).
+  With [Kanpeki Garden](https://github.com/JHerseth/kanpeki-garden) on the same card the two chips share one tab
+  (the shared edge dock, `dock.js`), the garden's first. A card that pays slides the train chip out for a moment
+  and shows how far the train went next to the tab; a dot on the tab means stamps are waiting. Update the garden
+  to a version with the same dock at the same time (see [DESIGN.md](DESIGN.md#the-edge-dock)).
+- `data-dock="off"` on the slot puts the chip back in the bottom-left corner, without the tab.
 
 ### Test mode
 
@@ -115,17 +122,20 @@ It changes the real save, so use it in a test profile only.
 ## Development
 
 - `densha.js` is the whole game (one dependency-free IIFE). `sh scripts/build.sh` first refreshes its line data
-  from `lines.json` (the block between `LINES-DATA:BEGIN/END`; edit `lines.json`, not that block), then copies it to
-  `media/_densha.js`. The lines to buy are described in [LINES.md](LINES.md).
+  from `lines.json` (the block between `LINES-DATA:BEGIN/END`; edit `lines.json`, not that block), then writes
+  `media/_densha.js`: `dock.js` (the edge dock shared with Kanpeki Garden, a byte-for-byte copy of
+  [its `dock.js`](https://github.com/JHerseth/kanpeki-garden/blob/main/dock.js) at commit `d3fa399`; never edit it
+  here, see [DESIGN.md](DESIGN.md#the-edge-dock)) followed by `densha.js`. The lines to buy are described in
+  [LINES.md](LINES.md).
 - Tests: `node --test` (Node 20+; `tests/harness.js` is a tiny fake DOM + localStorage running the script in `node:vm`),
   and `python3 -m unittest tests/addon_test.py` for the desktop add-on (`addon/`, stdlib only; `aqt` is stubbed).
 - Preview: open `preview.html` in a browser (works from `file://`). It stubs `window.ankidroid`, shows a fake card
   back with the slot, and the strip at the top answers N cards (each a new card swap, as in AnkiDroid), sets the
-  CardID and moves the day. `?dev=1` adds `data-dev`; `?strip=none` hides the strip;
-  `?garden=<url of _garden.js>` puts [Kanpeki Garden](https://github.com/JHerseth/kanpeki-garden) on the same card
-  to check the two games coexist; `?desktop=1` plays desktop Anki with the add-on (no `ankidroid`, the add-on's
-  store and card id defined before each card's script; use a desktop-sized window). For the fonts, put copies of
-  `_kleeone-*.ttf` next to it.
+  CardID and moves the day. `?dev=1` adds `data-dev`; `?strip=none` hides the strip; `?garden=<url of _garden.js>`
+  puts [Kanpeki Garden](https://github.com/JHerseth/kanpeki-garden) on the same card to check the two games coexist
+  (its script first; `&first=densha` for the other order); `?dock=off` sets `data-dock="off"`; `?desktop=1` plays
+  desktop Anki with the add-on (no `ankidroid`, the add-on's store and card id defined before each card's script;
+  use a desktop-sized window). For the fonts, put copies of `_kleeone-*.ttf` next to it.
 - Screenshots: `node scripts/shots.mjs [name-filter]` drives headless Chromium at 360×740 (DPR 2) through a set of
   scenes into `out/screens/` (gitignored); `scripts/shot.mjs` takes a single shot of any URL.
 - The sample deck: `anki/` holds its note type (templates, CSS) and notes; `scripts/anki_setup.py --profile NAME`

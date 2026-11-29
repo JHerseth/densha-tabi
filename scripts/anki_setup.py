@@ -88,7 +88,7 @@ def main():
     js = ROOT / "media" / "_densha.js"
     if js.exists():
         text = js.read_text(encoding="utf-8")
-        stamped = text.replace('var DT_VERSION = "dev";', 'var DT_VERSION = "%s";' % a.version, 1)
+        stamped = text.replace('var DT_VERSION = "dev";', 'var DT_VERSION = "%s";' % a.version)  # the header's too
         if a.version != "dev" and stamped == text:
             sys.exit("media/_densha.js has no DT_VERSION stamp to replace")
         name = call("storeMediaFile", filename="_densha.js", data=base64.b64encode(stamped.encode("utf-8")).decode())

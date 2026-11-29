@@ -43,8 +43,8 @@ cards a day or 300. The only input is the card's id. So:
   (declare @font-face in the injected CSS), fall back to sans-serif.
 - Art: drawn with CSS / inline SVG (the train, scenery, station sign, stamps), emoji for souvenirs and
   passengers (nothing newer than Emoji 13.0). All CSS injected by the script, every class/id prefixed `dt-`.
-- Must coexist on the same card with other card games (e.g. Kanpeki Garden's `#kg` chip, which sits
-  bottom-right): put this chip **bottom-left**, own localStorage keys, no global name clashes.
+- Must coexist on the same card with other card games (e.g. Kanpeki Garden): the chips share one **edge dock**
+  (below) instead of a corner each; own localStorage keys, no global name clashes.
 
 ## The slot (end of the back template of any card type)
 
@@ -146,14 +146,50 @@ Regions for scenery: 北海道 (1), 東北 (2–7), 関東 (8–14), 中部 (15�
 
 ## The card back
 
-- A **chip** fixed **bottom-left**: a tiny train + 「あと N」 (steps to the next station) — or 「🚉 N」 when
-  N arrivals are waiting to be stamped. Tap → opens the game full screen. Small; readable on dark or light
-  cards.
-- When the card pays, a **bubble** rises above the chip for ~2.5 s, then shrinks into it: a tiny progress line
+- A **chip**: a tiny train + 「あと N」 (steps to the next station) — or 「🚉 N」 when N arrivals are waiting to
+  be stamped. Tap → opens the game full screen. Small; readable on dark or light cards. It sits in the **edge
+  dock**'s tray (below); with `data-dock="off"` on the slot it is fixed **bottom-left** instead, as before the dock.
+- When the card pays, a **bubble** pops out for ~2.7 s, then shrinks into the chip: a tiny progress line
   (current station → next station, the train sliding forward one notch), 「つぎは うつのみや」 /
   「あと 6」. On the day's first card an extra line: 「📮 スタンプカード ＋1 ・ まいにち ボーナス ×k」. On an
   arrival: 「うつのみや に とうちゃく！🚉」 and 「スタンプを おしに いこう」. `prefers-reduced-motion`: fade only.
+  Docked, it sits next to the tab (see below); with `data-dock="off"` it rises above the bottom-left chip.
 - Already paid today: only the chip.
+
+## The edge dock
+
+`dock.js` is the shared edge dock: a slim pull-out tab on the screen's edge whose tray holds the chips of every card
+game on the card, so two games make one tab instead of a chip in each bottom corner. It is a byte-for-byte copy of
+`dock.js` in [Kanpeki Garden](https://github.com/JHerseth/kanpeki-garden) and must stay identical in both repos:
+never edit it here; to take a newer one, copy it over whole and update this note (the test `tests/dock.test.js`
+checks the sha256 below). Its API (`window.EdgeDock`, version 1) is described at the top of the file.
+
+- Copied from kanpeki-garden commit `d3fa399`; sha256
+  `e2e7e4ae4f50a43d6197886728b801790f32b379f8d6bdcfb92aeeed4b1178bd`.
+- The build (`scripts/bundle.js`, run by `build.sh`) writes `_densha.js` as a one-line header, `dock.js`, then
+  `densha.js`, so `window.EdgeDock` is there when the game mounts. The header repeats the `DT_VERSION` stamp, since
+  the desktop add-on and `apkg_version.py` read the version from the file's first 8 KB; releases stamp both.
+- Each game's copy runs; the first puts the API on `window`, the others use it, so the dock works the same with
+  this game alone on a card or with others, in either load order. Since the first copy to run is the one every
+  game uses, deploy a Kanpeki Garden `_garden.js` with this dock (commit `d3fa399` or later) together with, or
+  before, this `_densha.js`: an older garden copy running first would bring its older dock (one peek at a time).
+- The train attaches as `id: "densha-tabi"`, `order: 10`: after Kanpeki Garden's chip (order 0, nearest the tab).
+  The attachment detaches by itself when the slot leaves (the next card).
+- A paying card peeks the tray out with the train chip for as long as the bubble shows (and the chip's bump after
+  it). Another game's peek on the same card joins it: both chips show, in their order, and the tray stays out
+  until the later of the two ends.
+- The bubble is placed from the handle's `where()`: beside the tab on its edge's side, centred on it, when it fits
+  there unwrapped; otherwise (a peeking tray pushes the tab inward) above the tab, or below it when there is more
+  room there, against that edge of the screen. Always fully on the screen, its pointer at the tab, over the tray
+  (z-index 9001). It is placed again on every dock event and on a resize, and hides while the dock is hidden: when
+  the tab moves (dragged, snapped over, a resize) it is placed afresh; on the tray's own changes (another chip
+  joining the peek, the tray opened or closed) it keeps the place it was given first (beside, above or below) and
+  only follows the tab along it, so it doesn't jump. It shrinks towards the tab.
+- Stamps waiting (「🚉 N」): `notify(true)` puts the dot on the tab; `notify(false)` once there are none.
+- The game's own full-screen view calls `cover(true)` while open and `cover(false)` on closing; Kanpeki Garden does
+  the same for its view. The old rule (`html.kg-open` hides the chip and bubble) stays for the corner chip and an
+  older garden; the dock (z-index 9000) is under the garden's view (9500) either way.
+- `data-dock="off"` on the slot (or a page without the dock): the old bottom-left chip and its bubble above it.
 
 ## The game (full screen overlay, opened from the chip)
 

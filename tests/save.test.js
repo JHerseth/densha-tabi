@@ -11,7 +11,7 @@ test("a save that isn't JSON locks the game: nothing pays, the chip says so, the
   const stored = { [KEY]: "{not json" };
   const w = card(stored, 5, { now });
   assert.equal(stored[KEY], "{not json");
-  const chip = w.slot.find("dt-chip")[0];
+  const chip = w.document.body.find("dt-chip")[0];
   assert.match(chip.textContent, /いま ひらけないよ/);
   assert.equal(w.slot.find("dt-bubble").length, 0);
   chip.click();
@@ -23,7 +23,7 @@ test("a save from a newer game (v: 3) is left exactly as it is", () => {
   const stored = { [KEY]: raw };
   const w = card(stored, 5, { now });
   assert.equal(stored[KEY], raw);
-  assert.match(w.slot.find("dt-chip")[0].textContent, /いま ひらけないよ/);
+  assert.match(w.document.body.find("dt-chip")[0].textContent, /いま ひらけないよ/);
 });
 
 test("other unreadable saves lock too: not an object, no v", () => {
@@ -52,7 +52,7 @@ test("damage that can be mended is mended, keeping what is owned", () => {
 test("no localStorage: one line asking for the setting, instead of the chip", () => {
   for (const storage of ["none", "throws"]) {
     const w = card({}, 5, { now, storage });
-    assert.equal(w.slot.find("dt-chip").length, 0);
+    assert.equal(w.document.body.find("dt-chip").length, 0);
     const note = w.slot.find("dt-note")[0];
     assert.match(note.textContent, /localStorage in Study Screen/);
   }

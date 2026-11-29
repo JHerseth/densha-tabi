@@ -32,7 +32,7 @@ function apply(config, m) {
 test("desktop with the add-on: mounts without ankidroid, and the save goes to the add-on's store", () => {
   const config = {};
   const w = desktop(config, 41);
-  assert.equal(w.slot.find("dt-chip").length, 1);
+  assert.equal(w.document.body.find("dt-chip").length, 1);
   assert.equal(w.slot.find("dt-note").length, 0);              // no 'turn on localStorage' line on desktop
   const s = JSON.parse(config[KEY]);
   assert.equal(s.paid["41"], "2026-10-14");

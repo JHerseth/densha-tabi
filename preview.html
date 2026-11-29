@@ -7,9 +7,12 @@
 <!--
   A phone-sized stand-in for AnkiDroid's study screen: window.ankidroid is stubbed, a fake card back carries the slot,
   and the control strip (tap "▼ preview") answers cards. Each answer swaps the card the way AnkiDroid does: the old
-  slot is removed, a new one is added and densha.js runs again. Works from file:// and in headless Chrome.
+  slot is removed, a new one is added and dock.js + densha.js run again (as the built _densha.js would). Works from file:// and in headless Chrome.
   URL options: ?dev=1 (data-dev slot), ?strip=0 (strip folded away), ?strip=none (no strip at all),?card=N (first CardID),
   ?garden=URL (another card game on the same card: Kanpeki Garden's _garden.js with its #kg slot, to check they coexist).
+  The garden's slot and script come first, as in a template with the garden above the train; ?first=densha puts the
+  train's first instead (the other load order).
+  ?dock=off (data-dock="off" on the slot: the bottom-left chip instead of the edge dock).
   ?desktop=1: desktop Anki with the add-on instead: no window.ankidroid; before each card's densha.js runs, the page
   defines DENSHA_DESKTOP and DENSHA_STORE as the add-on's injected script does (the store is kept in this page's own
   localStorage under "desk:" keys, and pycmd just logs). Use a desktop-sized window, e.g. 1280×800.
@@ -80,10 +83,14 @@
   /** Show the back of card id: a new slot, and densha.js run again (as on a real card swap). */
   function show(id, done) {
     var w = words[id % words.length], card = document.getElementById("card");
+    var dt = '<div id="densha" data-card="' + id + '"' + (dev.checked ? ' data-dev="1"' : "") +
+      (q.get("dock") === "off" ? ' data-dock="off"' : "") + '></div>';
+    var kg = garden ? '<div id="kg" data-kg="garden" data-card="' + id + '"></div>' : "";
+    var trainFirst = q.get("first") === "densha";
     card.innerHTML = '<div class="note">かんじ の よみ</div><div class="q">' + w[0] + '</div><hr><div class="a">' + w[1] +
-      '</div><div id="densha" data-card="' + id + '"' + (dev.checked ? ' data-dev="1"' : "") + '></div>' +
-      (garden ? '<div id="kg" data-kg="garden" data-card="' + id + '"></div>' : "");
-    var srcs = ["densha.js"].concat(garden ? [garden] : []);
+      '</div>' + (trainFirst ? dt + kg : kg + dt);
+    var srcs = ["dock.js", "densha.js"];
+    if (garden) srcs = trainFirst ? srcs.concat([garden]) : [garden].concat(srcs);
     if (desktop) deskGlobals(id);
     (function load(k) {
       if (k >= srcs.length) { if (done) done(); return; }

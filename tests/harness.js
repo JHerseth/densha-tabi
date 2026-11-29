@@ -1,10 +1,14 @@
-// A tiny fake DOM, localStorage and timer clock to run densha.js in node (node:vm), as AnkiDroid's study screen would.
+// A tiny fake DOM, localStorage and timer clock to run _densha.js (dock.js + densha.js, as scripts/bundle.js builds
+// it) in node (node:vm), as AnkiDroid's study screen would.
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { bundle } = require("../scripts/bundle");
 
-const SRC = fs.readFileSync(path.join(__dirname, "..", "densha.js"), "utf8");
+const SRC = bundle();
+const GAME = fs.readFileSync(path.join(__dirname, "..", "densha.js"), "utf8");
+const DOCK = fs.readFileSync(path.join(__dirname, "..", "dock.js"), "utf8");
 const KEY = "densha-tabi";
 
 /** A DOM element: enough of one for densha.js (children, classes, style, dataset, listeners, innerHTML kept as text). */
@@ -38,10 +42,11 @@ class Node {
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   addEventListener(t, f) { (this.on[t] = this.on[t] || []).push(f); }
   removeEventListener(t, f) { this.on[t] = (this.on[t] || []).filter((g) => g !== f); }
-  /** Fire event type t here and up through the parents (as a bubbling DOM event), until stopPropagation. */
-  fire(t) {
+  /** Fire event type t here and up through the parents (as a bubbling DOM event), until stopPropagation; more: the
+   *  event's other fields (pointerId, clientX, ...). */
+  fire(t, more) {
     let stop = false, n = this;
-    const e = { type: t, target: this, stopPropagation() { stop = true; }, preventDefault() {} };
+    const e = Object.assign({ type: t, target: this, stopPropagation() { stop = true; }, preventDefault() {} }, more);
     while (n && !stop) { (n.on[t] || []).slice().forEach((f) => f(e)); n = n.parent; }
   }
   click() { if (!this.disabled) this.fire("click"); }
@@ -54,7 +59,8 @@ class Node {
  *  opts.now: the time (ms) DT_CLOCK gives (a function too); opts.ankidroid: false leaves out ankidroid.userAction;
  *  opts.slot: data- attributes for a #densha slot put on the page before the script runs (null: no slot);
  *  opts.storage: "none" (no localStorage), "throws" (every call throws), "full" (setItem throws);
- *  opts.reduceMotion; opts.test: set DT_TEST so the script hands over its pure functions.
+ *  opts.reduceMotion; opts.test: set DT_TEST so the script hands over its pure functions; opts.dock: false runs
+ *  densha.js alone, without the edge dock (dock.js) built in ahead of it.
  *  win.wait(ms) runs the timers due within ms. */
 function page(stored, opts = {}) {
   const doc = new Node("#document"), html = new Node("html"), head = new Node("head"), body = new Node("body");
@@ -110,7 +116,7 @@ function page(stored, opts = {}) {
   win.removeEventListener = (t, f) => { win.on[t] = (win.on[t] || []).filter((x) => x !== f); };
   vm.createContext(win);
   if (opts.before) opts.before(win);
-  vm.runInContext(SRC, win);
+  vm.runInContext(opts.dock === false ? GAME : SRC, win);
   return win;
 }
 
@@ -130,10 +136,12 @@ function card(stored, id, opts = {}) {
   return page(stored, Object.assign({ slot: Object.assign({ card: String(id) }, opts.data || {}) }, opts));
 }
 
+/** The chip on a page: in the edge dock's tray, or in the slot (data-dock="off"). */
+function chipOf(win) { return win.document.body.find("dt-chip")[0]; }
 /** Tap the chip on a card page; returns the game's root. */
 function openGame(win) {
-  win.slot.find("dt-chip")[0].click();
+  chipOf(win).click();
   return win.document.body.find("dt-root")[0];
 }
 
-module.exports = { Node, page, api, card, openGame, at, KEY, rerun, run };
+module.exports = { Node, page, api, card, openGame, chipOf, at, KEY, rerun, run, DOCK, GAME, SRC };
