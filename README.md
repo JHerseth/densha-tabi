@@ -124,7 +124,7 @@ It changes the real save, so use it in a test profile only.
 - `densha.js` is the whole game (one dependency-free IIFE). `sh scripts/build.sh` first refreshes its line data
   from `lines.json` (the block between `LINES-DATA:BEGIN/END`; edit `lines.json`, not that block), then writes
   `media/_densha.js`: `dock.js` (the edge dock shared with Kanpeki Garden, a byte-for-byte copy of
-  [its `dock.js`](https://github.com/JHerseth/kanpeki-garden/blob/main/dock.js) at commit `d3fa399`; never edit it
+  [its `dock.js`](https://github.com/JHerseth/kanpeki-garden/blob/main/dock.js) at commit `b0822b0`; never edit it
   here, see [DESIGN.md](DESIGN.md#the-edge-dock)) followed by `densha.js`. The lines to buy are described in
   [LINES.md](LINES.md).
 - Tests: `node --test` (Node 20+; `tests/harness.js` is a tiny fake DOM + localStorage running the script in `node:vm`),

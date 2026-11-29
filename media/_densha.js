@@ -465,9 +465,10 @@
     // while the tray is open: clear, over the whole page and under the tab and tray, to catch the tap that closes it
     ".kd-veil{position:fixed;left:0;top:0;right:0;bottom:0;z-index:8999;background:transparent;touch-action:none;",
     "-webkit-tap-highlight-color:transparent}",
-    // the tab and the tray side by side, on the edge; closed, only the tab is on the screen
+    // the tab and the tray side by side, on the edge; closed, only the tab is on the screen. Open, they are one
+    // shape: one shadow around what's drawn of both (drop-shadow, not box-shadow: the tab's clear part casts none)
     ".kd-rail{position:fixed;z-index:9000;display:flex;align-items:center;height:58px;",
-    "transition:transform .3s cubic-bezier(.2,.9,.3,1.08)}",
+    "filter:drop-shadow(0 2px 4px rgba(0,0,0,.16));transition:transform .3s cubic-bezier(.2,.9,.3,1.08)}",
     ".kd-right .kd-rail{right:0;flex-direction:row;transform:translateX(calc(100% - 44px))}",
     ".kd-left .kd-rail{left:0;flex-direction:row-reverse;transform:translateX(calc(-100% + 44px))}",
     ".kd-rail.kd-out{transform:none}",
@@ -484,7 +485,7 @@
     // see-through while it waits
     ".kd-pill{position:relative;box-sizing:border-box;width:28px;height:58px;display:flex;flex-direction:column;",
     "align-items:center;justify-content:center;gap:3px;background:#fff;border:1px solid var(--kd-line);",
-    "box-shadow:0 2px 8px rgba(0,0,0,.18);opacity:.8;transition:opacity .2s}",
+    "opacity:.8;transition:opacity .2s}",
     ".kd-right .kd-pill{border-right:0;border-radius:10px 0 0 10px}",
     ".kd-left .kd-pill{border-left:0;border-radius:0 10px 10px 0}",
     ".kd-out .kd-pill,.kd-drag .kd-pill,.kd-tab:active .kd-pill{opacity:1}",
@@ -494,13 +495,15 @@
     ".kd-dot{position:absolute;top:3px;width:8px;height:8px;border-radius:50%;background:#e5533d;",
     "box-shadow:0 0 0 2px #fff}",
     ".kd-right .kd-dot{left:4px}.kd-left .kd-dot{right:4px}",
-    // the tray: the chips in their own looks, the first next to the tab; mirrored on the left edge
+    // the tray: the chips in their own looks, the first next to the tab; mirrored on the left edge. It carries on
+    // from the tab, as tall, lined above and below only (open at the edge, and where it meets the tab)
     // closed, off the screen and out of reach (focus, screen readers) too, once its slide in is done
-    ".kd-tray{display:flex;align-items:center;gap:8px;padding:7px 10px;background:#fff;border:1px solid var(--kd-line);",
-    "box-shadow:0 2px 8px rgba(0,0,0,.18);visibility:hidden;transition:visibility 0s linear .3s}",
+    ".kd-tray{display:flex;align-items:center;gap:8px;box-sizing:border-box;height:58px;padding:0 10px;",
+    "background:#fff;border:1px solid var(--kd-line);border-left:0;border-right:0;border-radius:0;",
+    "visibility:hidden;transition:visibility 0s linear .3s}",
     ".kd-out .kd-tray{visibility:visible;transition-delay:0s}",
-    ".kd-right .kd-tray{flex-direction:row;border-right:0;border-radius:10px 0 0 10px}",
-    ".kd-left .kd-tray{flex-direction:row-reverse;border-left:0;border-radius:0 10px 10px 0}",
+    ".kd-right .kd-tray{flex-direction:row}",
+    ".kd-left .kd-tray{flex-direction:row-reverse}",
     ".kd-item{flex:none;display:flex}",
     ".kd-item>*{position:relative!important;left:auto!important;right:auto!important;top:auto!important;",
     "bottom:auto!important;margin:0!important;z-index:auto!important}",

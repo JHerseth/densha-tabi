@@ -164,14 +164,14 @@ game on the card, so two games make one tab instead of a chip in each bottom cor
 never edit it here; to take a newer one, copy it over whole and update this note (the test `tests/dock.test.js`
 checks the sha256 below). Its API (`window.EdgeDock`, version 1) is described at the top of the file.
 
-- Copied from kanpeki-garden commit `d3fa399`; sha256
-  `e2e7e4ae4f50a43d6197886728b801790f32b379f8d6bdcfb92aeeed4b1178bd`.
+- Copied from kanpeki-garden commit `b0822b0`; sha256
+  `b17a74f2a78adefbc6d2530ff5150d4127b1a6238268056f1dc66b70aef861a5`.
 - The build (`scripts/bundle.js`, run by `build.sh`) writes `_densha.js` as a one-line header, `dock.js`, then
   `densha.js`, so `window.EdgeDock` is there when the game mounts. The header repeats the `DT_VERSION` stamp, since
   the desktop add-on and `apkg_version.py` read the version from the file's first 8 KB; releases stamp both.
 - Each game's copy runs; the first puts the API on `window`, the others use it, so the dock works the same with
   this game alone on a card or with others, in either load order. Since the first copy to run is the one every
-  game uses, deploy a Kanpeki Garden `_garden.js` with this dock (commit `d3fa399` or later) together with, or
+  game uses, deploy a Kanpeki Garden `_garden.js` with this dock (commit `b0822b0` or later) together with, or
   before, this `_densha.js`: an older garden copy running first would bring its older dock (one peek at a time).
 - The train attaches as `id: "densha-tabi"`, `order: 10`: after Kanpeki Garden's chip (order 0, nearest the tab).
   The attachment detaches by itself when the slot leaves (the next card).
