@@ -59,8 +59,10 @@ AnkiDroid settings (both needed)
 2. Settings → Advanced → turn on "localStorage in Study Screen" (under Workarounds).
    The game saves there. Without it, the card shows a short reminder instead of the game.
 
-Then study as usual: on the back of a card a small train button appears in the bottom-left
-corner. Tap it to open the game.
+Then study as usual: on the back of a card a small tab shows on the screen's right edge. Tap
+it and the train button slides out; tap that to open the game. The tab can be dragged up and
+down, or over to the left edge. With other card games on the same card (Kanpeki Garden) their
+buttons share the same tab.
 
 Good to know
 ------------

@@ -148,7 +148,7 @@ test("unknown line ids stay in the save; the train runs japan meanwhile", () => 
   same(after.lines.mars, { pos: "far away" });
   same(after.queue, [{ line: "mars", lap: 1, station: 3 }]);
   assert.ok(after.lines.japan.pos.step > 0);           // the card moved the japan trip
-  assert.match(w.slot.find("dt-chip")[0].textContent, /あと/);
+  assert.match(w.document.body.find("dt-chip")[0].textContent, /あと/);
 });
 
 test("the shop's first tab is ろせん: buy, then 「いま のる？」 boards the line", () => {

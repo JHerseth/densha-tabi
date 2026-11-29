@@ -50,8 +50,8 @@ Small, dependency-free, Anki ≥ 2.1.50 (test target: 26.09).
   does). Make sure there's one stylesheet, no duplicate listeners/timers, and the old mount is torn down when its
   slot leaves (the MutationObserver already does this — verify against Anki's way of swapping `#qa` content).
 - **Layout on a big window:** the game overlay becomes a phone-sized column (max ~460 px wide, full height,
-  centred) over a dimmed backdrop; clicking the backdrop closes it. The chip/bubble stay bottom-left of the
-  reviewer. Mouse wheel scrolls the scrollers; nothing depends on touch.
+  centred) over a dimmed backdrop; clicking the backdrop closes it. The chip sits in the edge dock's tab on the
+  reviewer's edge, as on the phone (bottom-left with `data-dock="off"`). Mouse wheel scrolls the scrollers; nothing depends on touch.
 - **Keyboard:** Anki's reviewer shortcuts (space, 1–4, e, …) still reach Anki while the game is open — we can't
   stop Qt shortcuts from JS. Answering simply tears the game down (already safe). Add `Esc` → close the game
   overlay if JS sees it (don't fight Anki if it doesn't).

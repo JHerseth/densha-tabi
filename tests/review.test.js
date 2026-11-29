@@ -25,7 +25,7 @@ test("ids from a newer script are kept, drawn as something known, and the save i
   const raw = JSON.stringify(s), stored = { [KEY]: raw };
   const w = page(stored, { slot: {}, now });
   assert.equal(stored[KEY], raw);
-  assert.match(w.slot.find("dt-chip")[0].innerHTML, /<svg/);
+  assert.match(w.document.body.find("dt-chip")[0].innerHTML, /<svg/);
   const T = api();
   assert.equal(T.windowsOf(s.train), 3);
   const t2 = card(stored, 9, { now });                  // a payment keeps them too

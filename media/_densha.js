@@ -1,3 +1,502 @@
+/* でんしゃ たび (Train Trip): the edge dock (dock.js), then the game (densha.js). var DT_VERSION = "dev"; */
+/* Edge dock: a pull-out tab on the screen's edge that holds the chips of the card games on a card.
+ *
+ * It knows nothing about any game. A game makes its own chip (a button that opens the game) and hands it to the dock;
+ * the dock shows a slim tab on the edge, and a tap on the tab slides a tray out with every game's chip in it. The
+ * same file goes into each game's script byte for byte, so a card with two games runs it twice: the first copy to run
+ * puts the API on window.EdgeDock, and every later copy finds it there and leaves it be. A game works the same alone
+ * on a card or with others, whichever script runs first.
+ *
+ * API (window.EdgeDock):
+ *   version: 1. The API only grows: a later version keeps every call of an earlier one as it is. A copy that finds
+ *     a dock already there uses it, whatever its version, so a game that needs a call added after version 1 checks
+ *     `version` first.
+ *   attach({ id, chip, order, label, slot }) -> handle
+ *     id: the game's name, e.g. "kanpeki-garden"; required (attach throws without a non-empty string). Attaching
+ *       again with the same id (the next card) replaces the earlier attachment, whose chip goes.
+ *     chip: the game's chip, an element; the dock moves it into the tray. It keeps its own look, but its position,
+ *       inset and margin are the dock's (a chip made for a corner of the screen, position:fixed, sits in the tray).
+ *       A tap on it does what the game made it do, and closes the tray.
+ *     order: a number; the lower, the nearer the tab (ties: the one attached first). Optional, 0.
+ *     label: the tab's accessible name, in the game's language; the tab (and the tray) take the one of the chip
+ *       nearest it.
+ *     slot: optional, an element of the game's on the card: when it leaves the page (the card is swapped for the
+ *       next), the attachment detaches by itself.
+ *   reset(): the tab back to its first place (the right edge, near the bottom), and that place remembered.
+ *
+ *   The handle:
+ *     peek(ms): slide the tray out just far enough to show this chip (only this one), for ms (2500 if not given),
+ *       then tuck it back in. Nothing while the tray is open, the dock is covered or the tab is being dragged.
+ *     notify(on): a small dot on the tab while on, "something is waiting"; shown while any attachment has it on.
+ *     close(): close the tray (and end a peek).
+ *     cover(on): this game's full-screen view is open (true) or closed again (false). The dock hides while any
+ *       attachment covers it, and its tray closes.
+ *     detach(): take the chip out of the dock. The dock leaves the page when it holds no chip.
+ *     el: this chip's box in the tray (.kd-item). tab: the tab, a button.
+ *     where(): { side: "left" or "right", top: the tab's top in px, rect, open: the tray is out (opened or
+ *       peeking), shown: the dock is on the screen }: what a game needs to put something of its own (a speech
+ *       bubble) next to the tab. rect: {left, top, right, bottom, width, height} in viewport px, the drawn part of
+ *       the tab (28 x 58) where it is once the tray's slide is done, not where the slide has got to: worked out from
+ *       the place and the rail's offsetWidth, so it is right as soon as an event says the state changed. Closed, it
+ *       is flush with its edge; open or peeking, it sits beside the tray. null while the dock isn't on the page.
+ *     on(fn): call fn(type, where()) after each change: "open", "peek", "close" (the tray going back in, from
+ *       either), "move" (dragged, snapped to the other side, put back by reset(), or moved on a resized screen),
+ *       "hide" and "show" (covered or uncovered), and "settled" after each open, peek, close and move once its
+ *       slide is done (SLIDE_MS later, at once when nothing slides or with reduced motion): the time to show
+ *       something next to the tab. Returns a function that stops it.
+ *     A detached handle's calls do nothing; where() still answers.
+ *
+ * On the page: one <div class="kd-dock tappable"> at the end of <body> (tappable: AnkiDroid's mark for an element
+ * whose taps aren't taps on the card). The tab and tray are position:fixed at z-index 9000, and while the tray is
+ * open a clear veil under them (8999) covers the page: a tap on it closes the tray and goes no further.
+ *
+ * Behaviour: closed, about 28 px of the tab shows on the edge (its touch target is 44 x 58 px, reaching a little way
+ * in over the card), a little see-through. A tap opens the tray, holding the chips in `order`, the first next to the
+ * tab; a tap on a chip or anywhere else closes it (that tap lands on the veil, never on the card), and it closes by
+ * itself after CLOSE_MS. A press that moves more
+ * than DRAG_PX drags the tab instead, up and down its edge, kept MARGIN px inside the screen; dragged past the
+ * screen's middle a bar pulses on the other edge, and let go there it snaps over. On the left edge the tray opens
+ * to the right and the chips' order mirrors. The tab has touch-action:none and captures its pointer, and the dock
+ * keeps its touches to itself, so dragging it doesn't set off the page's own swipe gestures.
+ * The place (side, and the tab's middle as a share of the screen's height) is kept in localStorage under PLACE_KEY,
+ * shared by every game that uses the dock, so the tab is in the same place on every card; on a screen of another
+ * size (turned, a keyboard) it's kept inside it again, and the stored share stays as it was.
+ * With prefers-reduced-motion nothing slides, pulses or snaps: every change happens in place.
+ * Class names start with kd-; the dock's CSS goes in a <style id="kd-style">, once.
+ */
+(function () {
+  "use strict";
+  var g = typeof globalThis !== "undefined" ? globalThis : window;
+  if (g.EdgeDock) return;               // another copy got here first: every game uses that one
+
+  var PLACE_KEY = "kd-dock-place";      // {side: "left" | "right", y: the tab's middle / the screen's height}
+  var FIRST = { side: "right", y: 1 };  // y 1: as low as MARGIN lets it go, about where a corner chip sits
+  var TAB_W = 44, TAB_H = 58;           // the tab's touch target
+  var PILL_W = 28;                      // the part of it that's drawn (.kd-pill), on the edge's side
+  var MARGIN = 12;                      // kept this far inside the screen's top and bottom
+  var DRAG_PX = 8;                      // a press that moves further drags the tab
+  var CLOSE_MS = 5000;                  // an open tray closes by itself after this
+  var PEEK_MS = 2500;
+  var SLIDE_MS = 300;                   // the tray's slide (the CSS's .3s)
+
+  var items = [];                       // the attachments, in tray order
+  var seq = 0;
+  var listeners = [];
+  var ui = null;                        // the dock on the page: {root, veil, rail, tab, pill, tray, hint, dot}, or null
+  var place = null;                     // {side, y}: as stored, or FIRST
+  var top = 0;                          // the tab's top in px, place.y kept inside the screen
+  var state = "closed";                 // "closed", "open" or "peek"
+  var peeking = null;                   // the attachment a peek shows
+  var timer = 0, tuck = 0;              // the tray's close or peek timer, and the peek's tuck after its slide
+  var settling = 0;                     // the timer for "settled", once a slide is done
+  var veilHeld = false, veilDrop = 0;   // a tap on the veil is still going: the veil stays until it ends
+  var press = null;                     // a finger on the tab: {id, x, y, top, moved, to}
+  var dragged = false;                  // a drag just ended: its click is not a tap
+  var watch = null;                     // the MutationObserver that notices a slot leaving
+
+  function stillMotion() {
+    return !!(g.matchMedia && g.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+  function screenH() { return g.innerHeight || document.documentElement.clientHeight || 0; }
+  function screenW() { return g.innerWidth || document.documentElement.clientWidth || 0; }
+  function el(tag, cls) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    return n;
+  }
+
+  // ---- the place ---------------------------------------------------------------------------------
+  /** The stored place, or FIRST for none or one that isn't a place. */
+  function loadPlace() {
+    try {
+      var p = JSON.parse(g.localStorage.getItem(PLACE_KEY));
+      if (p && (p.side === "left" || p.side === "right") && typeof p.y === "number" && p.y >= 0 && p.y <= 1) {
+        return { side: p.side, y: p.y };
+      }
+    } catch (e) { /* none, damaged, or storage blocked: the first place */ }
+    return { side: FIRST.side, y: FIRST.y };
+  }
+  function savePlace() {
+    try { g.localStorage.setItem(PLACE_KEY, JSON.stringify(place)); } catch (e) { /* storage blocked: this page only */ }
+  }
+  /** Top t kept MARGIN px inside the screen. */
+  function clampTop(t) { return Math.max(MARGIN, Math.min(screenH() - MARGIN - TAB_H, t)); }
+  /** Put the tab where `place` says, kept inside the screen. */
+  function show() {
+    top = clampTop(place.y * screenH() - TAB_H / 2);
+    ui.rail.style.top = top + "px";
+    ui.root.classList.toggle("kd-left", place.side === "left");
+    ui.root.classList.toggle("kd-right", place.side !== "left");
+  }
+
+  // ---- the dock on the page ------------------------------------------------------------------------
+  function build() {
+    injectStyle();
+    var root = el("div", "kd-dock tappable");
+    var rail = el("div", "kd-rail");
+    var tab = el("button", "kd-tab");
+    tab.type = "button";
+    tab.setAttribute("aria-expanded", "false");
+    var pill = el("span", "kd-pill"), dot = el("span", "kd-dot");
+    dot.hidden = true;
+    pill.append(el("span", "kd-coin"), el("span", "kd-grip"), el("span", "kd-grip"), el("span", "kd-grip"), dot);
+    tab.append(pill);
+    var tray = el("div", "kd-tray");
+    tray.setAttribute("role", "group");
+    var hint = el("div", "kd-hint");
+    hint.hidden = true;
+    var veil = el("div", "kd-veil");
+    veil.hidden = true;
+    rail.append(tab, tray);
+    root.append(veil, hint, rail);
+    ui = { root: root, veil: veil, rail: rail, tab: tab, pill: pill, tray: tray, hint: hint, dot: dot };
+    place = loadPlace();
+    show();
+    tab.addEventListener("pointerdown", down);
+    tab.addEventListener("pointermove", move);
+    tab.addEventListener("pointerup", up);
+    tab.addEventListener("pointercancel", up);
+    tab.addEventListener("click", tap);
+    // a tap on the veil closes the tray and is swallowed whole: the veil stays until it ends (its click, or a while
+    // after the finger is up), so none of it falls through to the card below
+    veil.addEventListener("pointerdown", function (e) {
+      e.stopPropagation();
+      if (e.cancelable && e.preventDefault) e.preventDefault();
+      veilHeld = true;
+      clearTimeout(veilDrop);
+      close();
+    });
+    ["pointerup", "pointercancel"].forEach(function (t) {
+      veil.addEventListener(t, function (e) {
+        e.stopPropagation();
+        clearTimeout(veilDrop);
+        veilDrop = setTimeout(dropVeil, 500);
+      });
+    });
+    ["mousedown", "mouseup"].forEach(function (t) {
+      veil.addEventListener(t, function (e) { e.stopPropagation(); });
+    });
+    veil.addEventListener("click", function (e) { e.stopPropagation(); dropVeil(); });
+    // the page's own gestures (a swipe, a tap on the card) never see a touch on the dock
+    ["touchstart", "touchmove", "touchend", "click"].forEach(function (t) {
+      root.addEventListener(t, function (e) { e.stopPropagation(); }, { passive: true });
+    });
+    g.addEventListener("resize", resized);
+    if (g.MutationObserver) {
+      watch = new g.MutationObserver(function () { prune(); });
+      watch.observe(document.body, { childList: true, subtree: true });
+    }
+    document.body.append(root);
+  }
+  function teardown() {
+    endTray();
+    endPress();
+    clearTimeout(settling);
+    veilHeld = false;
+    clearTimeout(veilDrop);
+    g.removeEventListener("resize", resized);
+    if (watch) watch.disconnect();
+    watch = null;
+    ui.root.remove();
+    ui = null;
+  }
+  function resized() {
+    if (!ui) return;
+    var was = top;
+    show();
+    if (top !== was) changed("move", false);
+  }
+  /** Detach every attachment whose slot has left the page; `keep`: leave the dock up, even empty (one is coming). */
+  function prune(keep) {
+    items.slice().forEach(function (a) { if (a.slot && !a.slot.isConnected) detach(a, keep); });
+  }
+  /** The tray's chips in order, the tab's name from the first, its dot, and hidden while covered. */
+  function refresh() {
+    items.sort(function (a, b) { return a.order - b.order || a.n - b.n; });
+    items.forEach(function (a) { ui.tray.append(a.box); });
+    if (items[0].label) {
+      ui.tab.setAttribute("aria-label", items[0].label);
+      ui.tray.setAttribute("aria-label", items[0].label);
+    }
+    ui.dot.hidden = !items.some(function (a) { return a.dot; });
+    var hide = items.some(function (a) { return a.cover; });
+    if (hide !== ui.root.hidden) {
+      if (hide) { endTray(); endPress(); }
+      ui.root.hidden = hide;
+      emit(hide ? "hide" : "show");
+    }
+  }
+
+  // ---- the tray ----------------------------------------------------------------------------------
+  function open() {
+    if (!ui || ui.root.hidden) return;
+    clearTimeout(timer);
+    clearTimeout(tuck);
+    unpeek();
+    state = "open";
+    ui.rail.classList.add("kd-out");
+    ui.tab.setAttribute("aria-expanded", "true");
+    ui.veil.hidden = false;
+    timer = setTimeout(close, CLOSE_MS);
+    changed("open", true);
+  }
+  /** The tray back in, from open or a peek; a peek's other chips come back once it's in. */
+  function close() {
+    if (!ui || state === "closed") return;
+    var was = state;
+    endTray(true);
+    if (was === "peek") {
+      var after = stillMotion() ? 0 : SLIDE_MS;
+      if (after) tuck = setTimeout(unpeek, after); else unpeek();
+    }
+    changed("close", true);
+  }
+  /** Stop the tray's timers and put it in at once; `slide` leaves a peek's look for close() to end. */
+  function endTray(slide) {
+    clearTimeout(timer);
+    clearTimeout(tuck);
+    timer = tuck = 0;
+    if (!ui) return;
+    if (!veilHeld) ui.veil.hidden = true;
+    state = "closed";
+    ui.rail.classList.remove("kd-out");
+    ui.tab.setAttribute("aria-expanded", "false");
+    if (!slide) unpeek();
+  }
+  function unpeek() {
+    if (!ui) return;
+    ui.rail.classList.remove("kd-peek");
+    if (peeking) peeking.box.classList.remove("kd-peeking");
+    peeking = null;
+  }
+  function peek(a, ms) {
+    if (!ui || ui.root.hidden || state === "open" || press) return;
+    clearTimeout(timer);
+    clearTimeout(tuck);
+    unpeek();
+    peeking = a;
+    a.box.classList.add("kd-peeking");
+    ui.rail.classList.add("kd-peek");
+    void ui.rail.offsetWidth;             // laid out closed first, so a dock just put on the page still slides
+    ui.rail.classList.add("kd-out");
+    state = "peek";
+    timer = setTimeout(close, ms > 0 ? ms : PEEK_MS);
+    changed("peek", true);
+  }
+  /** The tap on the veil is over: the veil goes, unless the tray was opened again meanwhile. */
+  function dropVeil() {
+    veilHeld = false;
+    clearTimeout(veilDrop);
+    if (ui && state !== "open") ui.veil.hidden = true;
+  }
+
+  // ---- the tab: a tap, or a drag -------------------------------------------------------------------
+  function tap() {
+    if (dragged) { dragged = false; return; }
+    if (state === "open") close(); else open();
+  }
+  function down(e) {
+    if (press) endPress();                // a press whose end never came (its capture lost): this one replaces it
+    dragged = false;
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, top: top, moved: false, to: place.side };
+    try { ui.tab.setPointerCapture(e.pointerId); } catch (x) { /* no capture: the drag still works on the tab */ }
+  }
+  function move(e) {
+    if (!press || e.pointerId !== press.id) return;
+    var dx = e.clientX - press.x, dy = e.clientY - press.y;
+    if (!press.moved) {
+      if (Math.sqrt(dx * dx + dy * dy) <= DRAG_PX) return;
+      press.moved = true;
+      if (state !== "closed") endTray();
+      ui.root.classList.add("kd-drag");
+    }
+    top = clampTop(press.top + dy);
+    ui.rail.style.top = top + "px";
+    press.to = e.clientX < screenW() / 2 ? "left" : "right";
+    // the edge it would snap to, if not its own
+    ui.hint.hidden = press.to === place.side;
+    ui.hint.className = "kd-hint kd-hint-" + press.to;
+    ui.hint.style.top = top + "px";
+  }
+  /** A finger up (or the page taking it, pointercancel: then the tab stays on its side). */
+  function up(e) {
+    if (!press || e.pointerId !== press.id) return;
+    var p = press;
+    endPress();
+    if (!p.moved) return;                 // a tap: its click opens or closes the tray
+    dragged = true;                       // its click, if one comes, isn't a tap
+    setTimeout(function () { dragged = false; }, 400);
+    var side = e.type === "pointercancel" ? place.side : p.to;
+    var snap = side !== place.side;
+    place = { side: side, y: (top + TAB_H / 2) / (screenH() || 1) };
+    place.y = Math.max(0, Math.min(1, place.y));
+    savePlace();
+    show();
+    if (snap && !stillMotion()) {
+      var cls = "kd-snap-" + side;
+      ui.rail.classList.add(cls);
+      setTimeout(function () { if (ui) ui.rail.classList.remove(cls); }, SLIDE_MS + 50);
+    }
+    changed("move", snap);
+  }
+  function endPress() {
+    press = null;
+    if (!ui) return;
+    ui.root.classList.remove("kd-drag");
+    ui.hint.hidden = true;
+  }
+
+  // ---- attachments ---------------------------------------------------------------------------------
+  /** Take attachment a out, and its listeners; the dock goes once it's empty, unless `keep`. */
+  function detach(a, keep) {
+    var i = items.indexOf(a);
+    if (i < 0) return;
+    items.splice(i, 1);
+    listeners = listeners.filter(function (l) { return l.a !== a; });
+    if (peeking === a) close();
+    a.box.remove();
+    a.dead = true;
+    if (items.length) refresh(); else if (!keep) teardown();
+  }
+  /** The drawn part of the tab where it will be once the tray's slide is done (see where()). The rail is the tab and
+   *  the tray side by side, against the edge: closed, only the tab is on the screen; out, all of it, offsetWidth
+   *  wide (offsetWidth leaves the slide's transform out). The pill is the tab's edge side. */
+  function pillRect() {
+    if (!ui) return null;
+    var w = state !== "closed" ? ui.rail.offsetWidth || TAB_W : TAB_W, left;
+    if (place.side === "left") left = w - TAB_W;                  // the tab at the rail's inner end, pill first
+    else left = screenW() - w + TAB_W - PILL_W;                   // the tab at the rail's inner end, pill last
+    return { left: left, top: top, right: left + PILL_W, bottom: top + TAB_H, width: PILL_W, height: TAB_H };
+  }
+  function where() {
+    return { side: place ? place.side : FIRST.side, top: top, open: !!ui && state !== "closed",
+      shown: !!ui && !ui.root.hidden, rect: pillRect() };
+  }
+  /** Tell the listeners about change `type`, then "settled" once its slide (if `slides`) is done. */
+  function changed(type, slides) {
+    emit(type);
+    clearTimeout(settling);
+    if (slides && !stillMotion()) settling = setTimeout(function () { emit("settled"); }, SLIDE_MS);
+    else emit("settled");
+  }
+  function emit(type) {
+    var w = where();
+    listeners.slice().forEach(function (l) {
+      try { l.fn(type, w); } catch (e) { /* one game's listener never stops the others' */ }
+    });
+  }
+  function attach(o) {
+    o = o || {};
+    if (typeof o.id !== "string" || !o.id) throw new TypeError("EdgeDock.attach: an id is required");
+    prune(true);
+    items.slice().forEach(function (a) { if (a.id === o.id) detach(a, true); });
+    if (ui && !ui.root.isConnected) teardown();    // the page took the dock away (its body rewritten): a new one
+    if (!ui) build();
+    var a = { id: o.id, order: typeof o.order === "number" ? o.order : 0, n: seq++, label: o.label || "",
+      slot: o.slot || null, dot: false, cover: false, dead: false, box: el("div", "kd-item") };
+    if (o.chip) {
+      a.box.append(o.chip);
+      // a tap on the chip opens its game (the game's own listener) and closes the tray; on the chip itself, so a
+      // listener of the game's that stops the click going on doesn't stop this
+      o.chip.addEventListener("click", function () { if (!a.dead) close(); });
+    }
+    items.push(a);
+    refresh();
+    return {
+      el: a.box,
+      get tab() { return ui ? ui.tab : null; },
+      peek: function (ms) { if (!a.dead) peek(a, ms); },
+      notify: function (on) { if (a.dead) return; a.dot = !!on; refresh(); },
+      close: function () { if (!a.dead) close(); },
+      cover: function (on) { if (a.dead) return; a.cover = !!on; refresh(); },
+      detach: function () { detach(a); },
+      where: where,
+      on: function (fn) {
+        var l = { a: a, fn: fn };
+        if (!a.dead) listeners.push(l);
+        return function () { listeners = listeners.filter(function (x) { return x !== l; }); };
+      }
+    };
+  }
+  function reset() {
+    place = { side: FIRST.side, y: FIRST.y };
+    savePlace();
+    if (!ui) return;
+    show();
+    changed("move", false);
+  }
+
+  // ---- style -------------------------------------------------------------------------------------
+  function injectStyle() {
+    if (document.getElementById("kd-style")) return;
+    var st = el("style");
+    st.id = "kd-style";
+    st.textContent = CSS;
+    document.head.append(st);
+  }
+  var CSS = [
+    ".kd-dock{--kd-line:#d6d3ce;--kd-accent:#e8a317;font-size:16px;line-height:1.2}",
+    ".kd-dock[hidden],.kd-dock [hidden]{display:none!important}",
+    // while the tray is open: clear, over the whole page and under the tab and tray, to catch the tap that closes it
+    ".kd-veil{position:fixed;left:0;top:0;right:0;bottom:0;z-index:8999;background:transparent;touch-action:none;",
+    "-webkit-tap-highlight-color:transparent}",
+    // the tab and the tray side by side, on the edge; closed, only the tab is on the screen
+    ".kd-rail{position:fixed;z-index:9000;display:flex;align-items:center;height:58px;",
+    "transition:transform .3s cubic-bezier(.2,.9,.3,1.08)}",
+    ".kd-right .kd-rail{right:0;flex-direction:row;transform:translateX(calc(100% - 44px))}",
+    ".kd-left .kd-rail{left:0;flex-direction:row-reverse;transform:translateX(calc(-100% + 44px))}",
+    ".kd-rail.kd-out{transform:none}",
+    ".kd-drag .kd-rail{transition:none}",
+    // AnkiDroid styles a <button> of its own: every part of the box pinned
+    ".kd-tab{flex:none;display:flex;align-items:stretch;width:44px;height:58px;margin:0;padding:0;border:0;",
+    "box-sizing:border-box;-webkit-appearance:none;appearance:none;background:none;box-shadow:none;min-width:0;",
+    "min-height:0;font:inherit;color:inherit;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;",
+    "-webkit-tap-highlight-color:transparent}",
+    ".kd-right .kd-tab{justify-content:flex-end}.kd-left .kd-tab{justify-content:flex-start}",
+    ".kd-drag .kd-tab{cursor:grabbing}",
+    ".kd-tab:focus-visible{outline:none}.kd-tab:focus-visible .kd-pill{outline:3px solid var(--kd-accent);outline-offset:-3px}",
+    // the drawn part: 28 px, white with a thin line and a soft shadow, a coin and three grip lines; a little
+    // see-through while it waits
+    ".kd-pill{position:relative;box-sizing:border-box;width:28px;height:58px;display:flex;flex-direction:column;",
+    "align-items:center;justify-content:center;gap:3px;background:#fff;border:1px solid var(--kd-line);",
+    "box-shadow:0 2px 8px rgba(0,0,0,.18);opacity:.8;transition:opacity .2s}",
+    ".kd-right .kd-pill{border-right:0;border-radius:10px 0 0 10px}",
+    ".kd-left .kd-pill{border-left:0;border-radius:0 10px 10px 0}",
+    ".kd-out .kd-pill,.kd-drag .kd-pill,.kd-tab:active .kd-pill{opacity:1}",
+    ".kd-coin{width:12px;height:12px;margin-bottom:3px;border-radius:50%;",
+    "background:radial-gradient(circle at 35% 30%,#fff3b8 0 18%,#f3b72f 19% 62%,#a86c0c 63%)}",
+    ".kd-grip{width:12px;height:2px;border-radius:1px;background:#b9b5ae}",
+    ".kd-dot{position:absolute;top:3px;width:8px;height:8px;border-radius:50%;background:#e5533d;",
+    "box-shadow:0 0 0 2px #fff}",
+    ".kd-right .kd-dot{left:4px}.kd-left .kd-dot{right:4px}",
+    // the tray: the chips in their own looks, the first next to the tab; mirrored on the left edge
+    // closed, off the screen and out of reach (focus, screen readers) too, once its slide in is done
+    ".kd-tray{display:flex;align-items:center;gap:8px;padding:7px 10px;background:#fff;border:1px solid var(--kd-line);",
+    "box-shadow:0 2px 8px rgba(0,0,0,.18);visibility:hidden;transition:visibility 0s linear .3s}",
+    ".kd-out .kd-tray{visibility:visible;transition-delay:0s}",
+    ".kd-right .kd-tray{flex-direction:row;border-right:0;border-radius:10px 0 0 10px}",
+    ".kd-left .kd-tray{flex-direction:row-reverse;border-left:0;border-radius:0 10px 10px 0}",
+    ".kd-item{flex:none;display:flex}",
+    ".kd-item>*{position:relative!important;left:auto!important;right:auto!important;top:auto!important;",
+    "bottom:auto!important;margin:0!important;z-index:auto!important}",
+    ".kd-peek .kd-item:not(.kd-peeking){display:none}",            // a peek shows its own chip only
+    // dragged past the middle: a bar pulses on the edge the tab will snap to
+    ".kd-hint{position:fixed;z-index:9000;width:6px;height:58px;background:var(--kd-accent);",
+    "box-shadow:0 0 10px var(--kd-accent);animation:kd-pulse .8s ease-in-out infinite alternate}",
+    ".kd-hint-left{left:0;border-radius:0 3px 3px 0}.kd-hint-right{right:0;border-radius:3px 0 0 3px}",
+    "@keyframes kd-pulse{from{opacity:.35}to{opacity:1}}",
+    // snapped over: in from beyond the new edge
+    ".kd-snap-right{animation:kd-in-right .3s cubic-bezier(.2,.9,.3,1.08)}",
+    ".kd-snap-left{animation:kd-in-left .3s cubic-bezier(.2,.9,.3,1.08)}",
+    "@keyframes kd-in-right{from{transform:translateX(100%)}}",
+    "@keyframes kd-in-left{from{transform:translateX(-100%)}}",
+    "@media (prefers-reduced-motion:reduce){.kd-rail,.kd-pill,.kd-tray{transition:none}",
+    ".kd-hint,.kd-snap-right,.kd-snap-left{animation:none}}"
+  ].join("");
+
+  g.EdgeDock = { version: 1, attach: attach, reset: reset };
+})();
+
 /* でんしゃ たび (Train Trip) — a study-reward game on the back of Anki cards (AnkiDroid's new study screen).
  *
  * Every card whose back is shown moves a little drawn train one step along the 47 prefectures of Japan, 北海道 → 沖縄
@@ -12,6 +511,10 @@
  * window.DENSHA_STORE (a localStorage-like store kept in the collection config, so it syncs); see DESKTOP.md.
  * data-dev="1" on the slot adds test controls. It mounts only where ankidroid.userAction exists (AnkiDroid's study
  * screen); the page can be swapped away at any moment, so every change is saved at once.
+ * The chip goes in the edge dock (dock.js, built into _densha.js ahead of this file): a pull-out tab on the screen's
+ * edge, shared with other card games (Kanpeki Garden's chip comes first in its tray). A paying card peeks the tray
+ * out and the bubble pops up next to the tab; stamps waiting put a dot on the tab; the dock hides while the game is
+ * open. data-dock="off" on the slot: the chip sits bottom-left instead, its bubble above it, as before the dock.
  *
  * Hooks: globalThis.DT_CLOCK() (ms) replaces Date.now() for tests; globalThis.DT_TEST === true before load makes
  * DT_TEST the game's pure functions. One global otherwise: DenshaTabi = { mount }.
@@ -287,7 +790,8 @@
     fullParent: "（Parents: AnkiDroid's study-screen localStorage is full, so today's progress can't be saved. Free some space, e.g. other card games' data.）",
     saveFail: function () { return saveFull ? "セーブが いっぱいだよ" : "いま ほぞん できないよ"; },
     lap: function (n) { return n + "しゅうめ"; },
-    title: "でんしゃ たび"
+    title: "でんしゃ たび",
+    dockTab: "でんしゃの タブ"
   };
 
   // ---- time -------------------------------------------------------------------------------------
@@ -1400,6 +1904,11 @@
   }
 
   // ---- the card back: chip and bubble -----------------------------------------------------------
+  // The chip sits in the edge dock (dock.js): the tray behind a tab on the screen's edge, shared with other card
+  // games. DOCK_ORDER puts it after Kanpeki Garden's chip (0, nearest the tab). A paying card peeks the tray out for
+  // PEEK_MS: as long as the bubble (BUBBLE_MS) and the chip's bump after it. BUBBLE_W x BUBBLE_H: the bubble's size
+  // where it can't be measured (nothing laid out).
+  var DOCK_ORDER = 10, BUBBLE_MS = 3150, PEEK_MS = BUBBLE_MS + 550, BUBBLE_W = 280, BUBBLE_H = 110;
   /** Mount the game on a slot: pay this card (once a day), show the chip and, if it paid, the bubble.
    *  Returns the context (tests use it). */
   function mount(slot) {
@@ -1417,7 +1926,7 @@
       return { s: s, slot: slot, note: true };
     }
     if (s.nostore) return note();
-    var ctx = { s: s, raw: rs.raw, slot: slot, dev: dev, chip: null, game: null, ev: null };
+    var ctx = { s: s, raw: rs.raw, slot: slot, dev: dev, chip: null, dock: null, game: null, ev: null };
     // the card id: data-card="{{CardID}}", or on desktop the one the add-on gives (for Anki without {{CardID}})
     var card = data.card;
     if (!(card != null && /^\d+$/.test(String(card))) && DESK && /^\d+$/.test(String(DESK.card))) card = String(DESK.card);
@@ -1437,22 +1946,40 @@
       if (!ctx.s.locked) openGame(ctx);
     });
     renderChip(ctx);
-    slot.append(ctx.chip);
+    var dock = dockOf(slot);
+    if (dock) {
+      // in the edge dock's tray, after Kanpeki Garden's chip (order 0); a paying card peeks it out while the bubble
+      // shows, so the bubble shrinks into it
+      ctx.dock = dock.attach({ id: "densha-tabi", chip: ctx.chip, order: DOCK_ORDER, label: T.dockTab, slot: slot });
+      renderChip(ctx);
+      if (ctx.ev) ctx.dock.peek(PEEK_MS);
+    } else {
+      slot.append(ctx.chip);
+    }
     if (ctx.ev) showBubble(ctx, ctx.ev);
     return ctx;
+  }
+  /** The edge dock (dock.js, built in ahead of this file) the chip goes in, or null for the old bottom-left chip:
+   *  with data-dock="off" on the slot, or without the dock. */
+  function dockOf(slot) {
+    var d = g.EdgeDock, data = slot.dataset || {};
+    return data.dock !== "off" && d && typeof d.attach === "function" ? d : null;
   }
   /** The chip: a tiny train and 「あと N」, or 「🚉 N」 with stamps waiting, or the locked note. */
   function renderChip(ctx) {
     var s = ctx.s, b = ctx.chip;
     if (!b) return;
+    var q = s.locked ? 0 : pending(s).length;
+    if (ctx.dock) ctx.dock.notify(q > 0);    // stamps waiting: the dot on the dock's tab
     if (s.locked) { b.classList.add("dt-chip-lock"); b.innerHTML = '<span class="dt-chiptxt">' + T.locked + "</span>"; return; }
-    var q = pending(s).length, p = tripOf(s).pos;
+    var p = tripOf(s).pos;
     var lbl = q ? "🚉 " + q : T.left(p.seg - p.step);
     b.classList.toggle("dt-chip-wait", !!q);
     b.innerHTML = '<span class="dt-chiptrain">' + miniTrain(s.train, 0.2) + '</span><span class="dt-chiptxt">' + lbl + "</span>";
   }
-  /** The bubble over the chip after a card pays: the train slides a notch along current → next station; the day's
-   *  first card adds the stamp card and bonus line; an arrival says so. It shrinks into the chip after ~2.5 s. */
+  /** The bubble after a card pays, over the chip (data-dock="off") or next to the dock's tab: the train slides a
+   *  notch along current → next station; the day's first card adds the stamp card and bonus line; an arrival says
+   *  so. It shrinks into the chip (the tab) after ~2.7 s. */
   function showBubble(ctx, ev) {
     var s = ctx.s, a = ev.arrivals, last = a[a.length - 1], l = lineOf(ev.line), from, to, f0, f1;
     if (last) { to = last.station; from = last.from; f0 = a.length > 1 ? 0 : ev.from.step / ev.from.seg; f1 = 1; }
@@ -1476,15 +2003,66 @@
       b.append(el("div", "dt-bday dt-bfull", T.cardFull));
       if (ev.card.special) b.append(el("div", "dt-bday dt-bfull", (ev.card.seated ? T.special : T.specialList)(ev.card.special)));
     }
-    b.addEventListener("click", function (e) { if (e && e.stopPropagation) e.stopPropagation(); b.remove(); if (!s.locked) openGame(ctx); });
+    b.addEventListener("click", function (e) { if (e && e.stopPropagation) e.stopPropagation(); gone(); if (!s.locked) openGame(ctx); });
     ctx.slot.append(b);
+    // docked: next to the tab, and again whenever the tab moves or the tray slides (the handle's events), or the
+    // screen turns
+    var dock = ctx.dock, off = null;
+    function place() { placeBubble(b, dock.where()); }
+    if (dock) {
+      b.classList.add("dt-bdock");
+      place();
+      off = dock.on(function () { place(); });
+      if (g.addEventListener) g.addEventListener("resize", place);
+    }
+    function gone() {
+      b.remove();
+      if (off) off();
+      off = null;
+      if (dock && g.removeEventListener) g.removeEventListener("resize", place);
+    }
     var still = reduced();
     g.setTimeout(function () { track.style.setProperty("--f", f1.toFixed(3)); if (last) dot2.classList.add("dt-bping"); }, still ? 0 : 450);
-    g.setTimeout(function () { b.classList.add("dt-bout"); }, 2700);
+    g.setTimeout(function () { b.classList.add("dt-bout"); }, BUBBLE_MS - 450);
     g.setTimeout(function () {
-      b.remove();
+      gone();
       if (ctx.chip) { ctx.chip.classList.remove("dt-bump"); ctx.chip.classList.add("dt-bump"); }
-    }, 3150);
+    }, BUBBLE_MS);
+  }
+  /** Put the bubble b next to the dock's tab (w: the handle's where()), always fully on the screen, its pointer at
+   *  the tab: beside the tab, on its edge's side, when it fits there unwrapped; else above it (below when there is
+   *  more room there), against that edge of the screen. Hidden while the dock is (a full-screen view is open). */
+  function placeBubble(b, w) {
+    var r = w && w.rect;
+    b.hidden = !r || !w.shown;
+    if (b.hidden) return;
+    var de = doc.documentElement, W = g.innerWidth || de.clientWidth || 0, H = g.innerHeight || de.clientHeight || 0;
+    var M = 12, GAP = 12, right = w.side !== "left";     // M: kept this far inside the screen, as the tab is
+    b.style.maxWidth = Math.max(0, W - 2 * M) + "px";
+    var bw = Math.min(b.offsetWidth || BUBBLE_W, W - 2 * M), bh = b.offsetHeight || BUBBLE_H;
+    var cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, x, y, to, px, py;
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+    if (bw <= (right ? r.left : W - r.right) - GAP - M) {
+      to = right ? "r" : "l";
+      x = right ? r.left - GAP - bw : r.right + GAP;
+      y = clamp(cy - bh / 2, M, H - M - bh);
+      px = right ? bw : 0;
+      py = clamp(cy - y, 20, bh - 20);
+    } else {
+      var up = r.top - GAP - bh >= M || r.top > H - r.bottom;
+      to = up ? "d" : "u";
+      x = right ? W - M - bw : M;
+      y = clamp(up ? r.top - GAP - bh : r.bottom + GAP, M, H - M - bh);
+      px = clamp(cx - x, 24, bw - 24);
+      py = up ? bh : 0;
+    }
+    ["r", "l", "d", "u"].forEach(function (k) { b.classList.toggle("dt-bto-" + k, k === to); });
+    b.style.left = Math.round(x) + "px";
+    b.style.top = Math.round(y) + "px";
+    b.style.right = b.style.bottom = "auto";
+    b.style.setProperty("--px", Math.round(px) + "px");
+    b.style.setProperty("--py", Math.round(py) + "px");
+    b.style.transformOrigin = Math.round(cx - x) + "px " + Math.round(cy - y) + "px";     // it shrinks into the tab
   }
 
   // ---- the game ---------------------------------------------------------------------------------
@@ -1496,6 +2074,7 @@
     root.id = "dt-game";
     ctx.game = root;
     docEl.classList.add("dt-open");
+    if (ctx.dock) ctx.dock.cover(true);       // the dock hides while the game is open
     root.append(htmlEl("div", "dt-defs-box", inkDefs()));
 
     /** setTimeout that close() clears. */
@@ -2132,6 +2711,7 @@
       if (watch) watch.disconnect();
       ctx.game = null;
       renderChip(ctx);
+      if (ctx.dock) ctx.dock.cover(false);
     }
     /** No animation while the page is hidden. */
     function vis() { root.classList.toggle("dt-paused", !!doc.hidden); }
@@ -2299,12 +2879,13 @@
     ".dt-root button,.dt-chip{font-family:inherit;color:var(--dt-ink);-webkit-appearance:none;appearance:none}",
     ".dt-note{font-size:13px;padding:8px 12px;margin:12px 0;border-radius:12px;background:var(--dt-paper);border:2px dashed #e0a43a}",
     ".dt-noteparent{font-size:11px;color:#6a6f82;margin-top:4px;word-break:normal}",
-    // the chip
+    // the chip: in the edge dock's tray (which pins its position), or bottom-left with data-dock="off"
     ".dt-chip{position:fixed;left:10px;bottom:10px;z-index:8900;display:flex;align-items:center;gap:7px;height:44px;margin:0;",
     "padding:0 15px 0 10px;border-radius:22px;border:2.5px solid var(--dt-ink);background:var(--dt-paper);font-size:16px;font-weight:700;",
     "box-shadow:0 3px 0 var(--dt-ink),0 5px 14px rgba(0,0,0,.28);cursor:pointer;white-space:nowrap}",
     // Under other card games' full-screen views (Kanpeki Garden's is at 9500 and marks html.kg-open), and hidden
-    // while one is open; the game's own overlay (.dt-root) covers everything, their chips too.
+    // while one is open; the game's own overlay (.dt-root) covers everything, their chips and the dock too. (The
+    // dock's tab and tray are at 9000, and hide by themselves while a game covers the dock.)
     "html.kg-open .dt-chip,html.kg-open .dt-bubble{display:none}",
     ".dt-chip:active{transform:translateY(2px);box-shadow:0 1px 0 var(--dt-ink)}",
     ".dt-chiptrain{display:flex;align-items:flex-end;height:20px}.dt-chiptrain svg{display:block}",
@@ -2317,6 +2898,14 @@
     "transform-origin:24px calc(100% + 34px);animation:dt-rise .4s cubic-bezier(.2,1.4,.5,1) both;cursor:pointer}",
     ".dt-bubble::after{content:'';position:absolute;left:24px;bottom:-9px;width:14px;height:14px;background:#fff;",
     "border-right:2.5px solid var(--dt-ink);border-bottom:2.5px solid var(--dt-ink);transform:rotate(45deg)}",
+    // next to the dock's tab (placed by placeBubble): over the tray, the pointer on the side facing the tab, at
+    // --px / --py along that side
+    ".dt-bubble[hidden]{display:none}.dt-bdock{z-index:9001}",
+    ".dt-bto-r::after,.dt-bto-l::after{bottom:auto;top:calc(var(--py) - 7px)}",
+    ".dt-bto-r::after{left:auto;right:-9px;transform:rotate(-45deg)}",
+    ".dt-bto-l::after{left:-9px;transform:rotate(135deg)}",
+    ".dt-bto-d::after{left:calc(var(--px) - 7px)}",
+    ".dt-bto-u::after{bottom:auto;top:-9px;left:calc(var(--px) - 7px);transform:rotate(225deg)}",
     ".dt-bout{animation:dt-shrink .45s ease-in forwards}",
     "@keyframes dt-rise{from{opacity:0;transform:translateY(18px) scale(.8)}to{opacity:1;transform:none}}",
     "@keyframes dt-shrink{from{opacity:1;transform:none}to{opacity:0;transform:scale(.12)}}",

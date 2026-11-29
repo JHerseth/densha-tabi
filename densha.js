@@ -12,6 +12,10 @@
  * window.DENSHA_STORE (a localStorage-like store kept in the collection config, so it syncs); see DESKTOP.md.
  * data-dev="1" on the slot adds test controls. It mounts only where ankidroid.userAction exists (AnkiDroid's study
  * screen); the page can be swapped away at any moment, so every change is saved at once.
+ * The chip goes in the edge dock (dock.js, built into _densha.js ahead of this file): a pull-out tab on the screen's
+ * edge, shared with other card games (Kanpeki Garden's chip comes first in its tray). A paying card peeks the tray
+ * out and the bubble pops up next to the tab; stamps waiting put a dot on the tab; the dock hides while the game is
+ * open. data-dock="off" on the slot: the chip sits bottom-left instead, its bubble above it, as before the dock.
  *
  * Hooks: globalThis.DT_CLOCK() (ms) replaces Date.now() for tests; globalThis.DT_TEST === true before load makes
  * DT_TEST the game's pure functions. One global otherwise: DenshaTabi = { mount }.
@@ -287,7 +291,8 @@
     fullParent: "（Parents: AnkiDroid's study-screen localStorage is full, so today's progress can't be saved. Free some space, e.g. other card games' data.）",
     saveFail: function () { return saveFull ? "セーブが いっぱいだよ" : "いま ほぞん できないよ"; },
     lap: function (n) { return n + "しゅうめ"; },
-    title: "でんしゃ たび"
+    title: "でんしゃ たび",
+    dockTab: "でんしゃの タブ"
   };
 
   // ---- time -------------------------------------------------------------------------------------
@@ -1400,6 +1405,11 @@
   }
 
   // ---- the card back: chip and bubble -----------------------------------------------------------
+  // The chip sits in the edge dock (dock.js): the tray behind a tab on the screen's edge, shared with other card
+  // games. DOCK_ORDER puts it after Kanpeki Garden's chip (0, nearest the tab). A paying card peeks the tray out for
+  // PEEK_MS: as long as the bubble (BUBBLE_MS) and the chip's bump after it. BUBBLE_W x BUBBLE_H: the bubble's size
+  // where it can't be measured (nothing laid out).
+  var DOCK_ORDER = 10, BUBBLE_MS = 3150, PEEK_MS = BUBBLE_MS + 550, BUBBLE_W = 280, BUBBLE_H = 110;
   /** Mount the game on a slot: pay this card (once a day), show the chip and, if it paid, the bubble.
    *  Returns the context (tests use it). */
   function mount(slot) {
@@ -1417,7 +1427,7 @@
       return { s: s, slot: slot, note: true };
     }
     if (s.nostore) return note();
-    var ctx = { s: s, raw: rs.raw, slot: slot, dev: dev, chip: null, game: null, ev: null };
+    var ctx = { s: s, raw: rs.raw, slot: slot, dev: dev, chip: null, dock: null, game: null, ev: null };
     // the card id: data-card="{{CardID}}", or on desktop the one the add-on gives (for Anki without {{CardID}})
     var card = data.card;
     if (!(card != null && /^\d+$/.test(String(card))) && DESK && /^\d+$/.test(String(DESK.card))) card = String(DESK.card);
@@ -1437,22 +1447,40 @@
       if (!ctx.s.locked) openGame(ctx);
     });
     renderChip(ctx);
-    slot.append(ctx.chip);
+    var dock = dockOf(slot);
+    if (dock) {
+      // in the edge dock's tray, after Kanpeki Garden's chip (order 0); a paying card peeks it out while the bubble
+      // shows, so the bubble shrinks into it
+      ctx.dock = dock.attach({ id: "densha-tabi", chip: ctx.chip, order: DOCK_ORDER, label: T.dockTab, slot: slot });
+      renderChip(ctx);
+      if (ctx.ev) ctx.dock.peek(PEEK_MS);
+    } else {
+      slot.append(ctx.chip);
+    }
     if (ctx.ev) showBubble(ctx, ctx.ev);
     return ctx;
+  }
+  /** The edge dock (dock.js, built in ahead of this file) the chip goes in, or null for the old bottom-left chip:
+   *  with data-dock="off" on the slot, or without the dock. */
+  function dockOf(slot) {
+    var d = g.EdgeDock, data = slot.dataset || {};
+    return data.dock !== "off" && d && typeof d.attach === "function" ? d : null;
   }
   /** The chip: a tiny train and 「あと N」, or 「🚉 N」 with stamps waiting, or the locked note. */
   function renderChip(ctx) {
     var s = ctx.s, b = ctx.chip;
     if (!b) return;
+    var q = s.locked ? 0 : pending(s).length;
+    if (ctx.dock) ctx.dock.notify(q > 0);    // stamps waiting: the dot on the dock's tab
     if (s.locked) { b.classList.add("dt-chip-lock"); b.innerHTML = '<span class="dt-chiptxt">' + T.locked + "</span>"; return; }
-    var q = pending(s).length, p = tripOf(s).pos;
+    var p = tripOf(s).pos;
     var lbl = q ? "🚉 " + q : T.left(p.seg - p.step);
     b.classList.toggle("dt-chip-wait", !!q);
     b.innerHTML = '<span class="dt-chiptrain">' + miniTrain(s.train, 0.2) + '</span><span class="dt-chiptxt">' + lbl + "</span>";
   }
-  /** The bubble over the chip after a card pays: the train slides a notch along current → next station; the day's
-   *  first card adds the stamp card and bonus line; an arrival says so. It shrinks into the chip after ~2.5 s. */
+  /** The bubble after a card pays, over the chip (data-dock="off") or next to the dock's tab: the train slides a
+   *  notch along current → next station; the day's first card adds the stamp card and bonus line; an arrival says
+   *  so. It shrinks into the chip (the tab) after ~2.7 s. */
   function showBubble(ctx, ev) {
     var s = ctx.s, a = ev.arrivals, last = a[a.length - 1], l = lineOf(ev.line), from, to, f0, f1;
     if (last) { to = last.station; from = last.from; f0 = a.length > 1 ? 0 : ev.from.step / ev.from.seg; f1 = 1; }
@@ -1476,15 +1504,66 @@
       b.append(el("div", "dt-bday dt-bfull", T.cardFull));
       if (ev.card.special) b.append(el("div", "dt-bday dt-bfull", (ev.card.seated ? T.special : T.specialList)(ev.card.special)));
     }
-    b.addEventListener("click", function (e) { if (e && e.stopPropagation) e.stopPropagation(); b.remove(); if (!s.locked) openGame(ctx); });
+    b.addEventListener("click", function (e) { if (e && e.stopPropagation) e.stopPropagation(); gone(); if (!s.locked) openGame(ctx); });
     ctx.slot.append(b);
+    // docked: next to the tab, and again whenever the tab moves or the tray slides (the handle's events), or the
+    // screen turns
+    var dock = ctx.dock, off = null;
+    function place() { placeBubble(b, dock.where()); }
+    if (dock) {
+      b.classList.add("dt-bdock");
+      place();
+      off = dock.on(function () { place(); });
+      if (g.addEventListener) g.addEventListener("resize", place);
+    }
+    function gone() {
+      b.remove();
+      if (off) off();
+      off = null;
+      if (dock && g.removeEventListener) g.removeEventListener("resize", place);
+    }
     var still = reduced();
     g.setTimeout(function () { track.style.setProperty("--f", f1.toFixed(3)); if (last) dot2.classList.add("dt-bping"); }, still ? 0 : 450);
-    g.setTimeout(function () { b.classList.add("dt-bout"); }, 2700);
+    g.setTimeout(function () { b.classList.add("dt-bout"); }, BUBBLE_MS - 450);
     g.setTimeout(function () {
-      b.remove();
+      gone();
       if (ctx.chip) { ctx.chip.classList.remove("dt-bump"); ctx.chip.classList.add("dt-bump"); }
-    }, 3150);
+    }, BUBBLE_MS);
+  }
+  /** Put the bubble b next to the dock's tab (w: the handle's where()), always fully on the screen, its pointer at
+   *  the tab: beside the tab, on its edge's side, when it fits there unwrapped; else above it (below when there is
+   *  more room there), against that edge of the screen. Hidden while the dock is (a full-screen view is open). */
+  function placeBubble(b, w) {
+    var r = w && w.rect;
+    b.hidden = !r || !w.shown;
+    if (b.hidden) return;
+    var de = doc.documentElement, W = g.innerWidth || de.clientWidth || 0, H = g.innerHeight || de.clientHeight || 0;
+    var M = 12, GAP = 12, right = w.side !== "left";     // M: kept this far inside the screen, as the tab is
+    b.style.maxWidth = Math.max(0, W - 2 * M) + "px";
+    var bw = Math.min(b.offsetWidth || BUBBLE_W, W - 2 * M), bh = b.offsetHeight || BUBBLE_H;
+    var cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, x, y, to, px, py;
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+    if (bw <= (right ? r.left : W - r.right) - GAP - M) {
+      to = right ? "r" : "l";
+      x = right ? r.left - GAP - bw : r.right + GAP;
+      y = clamp(cy - bh / 2, M, H - M - bh);
+      px = right ? bw : 0;
+      py = clamp(cy - y, 20, bh - 20);
+    } else {
+      var up = r.top - GAP - bh >= M || r.top > H - r.bottom;
+      to = up ? "d" : "u";
+      x = right ? W - M - bw : M;
+      y = clamp(up ? r.top - GAP - bh : r.bottom + GAP, M, H - M - bh);
+      px = clamp(cx - x, 24, bw - 24);
+      py = up ? bh : 0;
+    }
+    ["r", "l", "d", "u"].forEach(function (k) { b.classList.toggle("dt-bto-" + k, k === to); });
+    b.style.left = Math.round(x) + "px";
+    b.style.top = Math.round(y) + "px";
+    b.style.right = b.style.bottom = "auto";
+    b.style.setProperty("--px", Math.round(px) + "px");
+    b.style.setProperty("--py", Math.round(py) + "px");
+    b.style.transformOrigin = Math.round(cx - x) + "px " + Math.round(cy - y) + "px";     // it shrinks into the tab
   }
 
   // ---- the game ---------------------------------------------------------------------------------
@@ -1496,6 +1575,7 @@
     root.id = "dt-game";
     ctx.game = root;
     docEl.classList.add("dt-open");
+    if (ctx.dock) ctx.dock.cover(true);       // the dock hides while the game is open
     root.append(htmlEl("div", "dt-defs-box", inkDefs()));
 
     /** setTimeout that close() clears. */
@@ -2132,6 +2212,7 @@
       if (watch) watch.disconnect();
       ctx.game = null;
       renderChip(ctx);
+      if (ctx.dock) ctx.dock.cover(false);
     }
     /** No animation while the page is hidden. */
     function vis() { root.classList.toggle("dt-paused", !!doc.hidden); }
@@ -2299,12 +2380,13 @@
     ".dt-root button,.dt-chip{font-family:inherit;color:var(--dt-ink);-webkit-appearance:none;appearance:none}",
     ".dt-note{font-size:13px;padding:8px 12px;margin:12px 0;border-radius:12px;background:var(--dt-paper);border:2px dashed #e0a43a}",
     ".dt-noteparent{font-size:11px;color:#6a6f82;margin-top:4px;word-break:normal}",
-    // the chip
+    // the chip: in the edge dock's tray (which pins its position), or bottom-left with data-dock="off"
     ".dt-chip{position:fixed;left:10px;bottom:10px;z-index:8900;display:flex;align-items:center;gap:7px;height:44px;margin:0;",
     "padding:0 15px 0 10px;border-radius:22px;border:2.5px solid var(--dt-ink);background:var(--dt-paper);font-size:16px;font-weight:700;",
     "box-shadow:0 3px 0 var(--dt-ink),0 5px 14px rgba(0,0,0,.28);cursor:pointer;white-space:nowrap}",
     // Under other card games' full-screen views (Kanpeki Garden's is at 9500 and marks html.kg-open), and hidden
-    // while one is open; the game's own overlay (.dt-root) covers everything, their chips too.
+    // while one is open; the game's own overlay (.dt-root) covers everything, their chips and the dock too. (The
+    // dock's tab and tray are at 9000, and hide by themselves while a game covers the dock.)
     "html.kg-open .dt-chip,html.kg-open .dt-bubble{display:none}",
     ".dt-chip:active{transform:translateY(2px);box-shadow:0 1px 0 var(--dt-ink)}",
     ".dt-chiptrain{display:flex;align-items:flex-end;height:20px}.dt-chiptrain svg{display:block}",
@@ -2317,6 +2399,14 @@
     "transform-origin:24px calc(100% + 34px);animation:dt-rise .4s cubic-bezier(.2,1.4,.5,1) both;cursor:pointer}",
     ".dt-bubble::after{content:'';position:absolute;left:24px;bottom:-9px;width:14px;height:14px;background:#fff;",
     "border-right:2.5px solid var(--dt-ink);border-bottom:2.5px solid var(--dt-ink);transform:rotate(45deg)}",
+    // next to the dock's tab (placed by placeBubble): over the tray, the pointer on the side facing the tab, at
+    // --px / --py along that side
+    ".dt-bubble[hidden]{display:none}.dt-bdock{z-index:9001}",
+    ".dt-bto-r::after,.dt-bto-l::after{bottom:auto;top:calc(var(--py) - 7px)}",
+    ".dt-bto-r::after{left:auto;right:-9px;transform:rotate(-45deg)}",
+    ".dt-bto-l::after{left:-9px;transform:rotate(135deg)}",
+    ".dt-bto-d::after{left:calc(var(--px) - 7px)}",
+    ".dt-bto-u::after{bottom:auto;top:-9px;left:calc(var(--px) - 7px);transform:rotate(225deg)}",
     ".dt-bout{animation:dt-shrink .45s ease-in forwards}",
     "@keyframes dt-rise{from{opacity:0;transform:translateY(18px) scale(.8)}to{opacity:1;transform:none}}",
     "@keyframes dt-shrink{from{opacity:1;transform:none}to{opacity:0;transform:scale(.12)}}",

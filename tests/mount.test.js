@@ -17,7 +17,7 @@ test("it mounts only in AnkiDroid's study screen (ankidroid.userAction)", () => 
   const w3 = page({}, { slot: { card: "5" }, now, ankidroid: false });
   w3.ankidroid = {};
   assert.equal(w3.slot.children.length, 0);
-  assert.equal(w2.slot.find("dt-chip").length, 1);
+  assert.equal(w2.document.body.find("dt-chip").length, 1);
 });
 
 test("a page without the slot does nothing; the style is injected once", () => {
@@ -27,7 +27,7 @@ test("a page without the slot does nothing; the style is injected once", () => {
   w2.DenshaTabi.mount(w2.slot);                    // the script run twice on one card
   assert.equal(w2.document.head.find("dt-chip").length, 0);
   assert.equal(w2.document.head.children.filter((n) => n.id === "dt-style").length, 1);
-  assert.equal(w2.slot.find("dt-chip").length, 1);
+  assert.equal(w2.document.body.find("dt-chip").length, 1);
 });
 
 test("test controls only with data-dev", () => {

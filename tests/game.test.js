@@ -19,7 +19,7 @@ test("queued arrivals are stamped on opening, one at a time and in order; taps s
   const stored = seeded({ queue: [{ lap: 1, station: 0 }, { lap: 1, station: 1 }, { lap: 1, station: 2 }], pos: { lap: 1, station: 2, step: 0, seg: 12 } });
   const w = card(stored, "x", { now, slot: {} });
   const root = openGame(w);
-  assert.match(w.slot.find("dt-chip")[0].textContent, /🚉 3/);
+  assert.match(w.document.body.find("dt-chip")[0].textContent, /🚉 3/);
   w.wait(600);
   root.find("dt-scene")[0].click();                 // skip the flight to 北海道
   root.find("dt-scene")[0].click();                 // and the pull-in
@@ -56,5 +56,5 @@ test("the close button closes the game and the chip shows the steps left", () =>
   root.find("dt-x")[0].click();
   assert.equal(w.document.body.find("dt-root").length, 0);
   const s = JSON.parse(stored[KEY]);
-  assert.match(w.slot.find("dt-chip")[0].textContent, new RegExp("あと " + (s.lines.japan.pos.seg - s.lines.japan.pos.step)));
+  assert.match(w.document.body.find("dt-chip")[0].textContent, new RegExp("あと " + (s.lines.japan.pos.seg - s.lines.japan.pos.step)));
 });

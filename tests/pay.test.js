@@ -77,7 +77,7 @@ test("on a card: it pays when the back is shown, and only once that day", () => 
 test("without data-card the chip shows but nothing moves", () => {
   const stored = {};
   const w = page(stored, { slot: {}, now: at(2026, 10, 14) });
-  assert.equal(w.slot.find("dt-chip").length, 1);
+  assert.equal(w.document.body.find("dt-chip").length, 1);
   assert.equal(w.slot.find("dt-bubble").length, 0);
   assert.equal(JSON.parse(stored[KEY]).lines.japan.pos.step, 0);
   page(stored, { slot: { card: "{{CardID}}" }, now: at(2026, 10, 14) });
@@ -89,7 +89,7 @@ test("the first card's bubble names the stamp card and the bonus; the chip count
   const b = w.slot.find("dt-bubble")[0];
   assert.match(b.textContent, /スタンプカード ＋1 ・ まいにち ボーナス ×1/);
   assert.match(b.textContent, /つぎは あおもり/);
-  assert.match(w.slot.find("dt-chip")[0].textContent, /🚉 1/);   // 北海道's welcome stamp waits
+  assert.match(w.document.body.find("dt-chip")[0].textContent, /🚉 1/);   // 北海道's welcome stamp waits
   w.wait(3200);
   assert.equal(w.slot.find("dt-bubble").length, 0);             // shrunk into the chip
 });
