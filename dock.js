@@ -24,8 +24,11 @@
  *   reset(): the tab back to its first place (the right edge, near the bottom), and that place remembered.
  *
  *   The handle:
- *     peek(ms): slide the tray out just far enough to show this chip (only this one), for ms (2500 if not given),
- *       then tuck it back in. Nothing while the tray is open, the dock is covered or the tab is being dragged.
+ *     peek(ms): slide the tray out just far enough to show this chip, for ms (2500 if not given), then tuck it back
+ *       in. Only peeking chips show in a peek: a peek while another game's is out joins it (both chips show, in
+ *       their order, the ones not peeking left out), and the tray stays out until the later of their ends; a peek
+ *       again from the same game keeps it out until the later end too. Nothing while the tray is open, the dock is
+ *       covered or the tab is being dragged.
  *     notify(on): a small dot on the tab while on, "something is waiting"; shown while any attachment has it on.
  *     close(): close the tray (and end a peek).
  *     cover(on): this game's full-screen view is open (true) or closed again (false). The dock hides while any
@@ -85,7 +88,8 @@
   var place = null;                     // {side, y}: as stored, or FIRST
   var top = 0;                          // the tab's top in px, place.y kept inside the screen
   var state = "closed";                 // "closed", "open" or "peek"
-  var peeking = null;                   // the attachment a peek shows
+  var peeking = [];                     // the attachments a peek shows
+  var peekTimers = [];                  // one per peek() call while the peek is out: it goes in when the last ends
   var timer = 0, tuck = 0;              // the tray's close or peek timer, and the peek's tuck after its slide
   var settling = 0;                     // the timer for "settled", once a slide is done
   var veilHeld = false, veilDrop = 0;   // a tap on the veil is still going: the veil stays until it ends
@@ -231,6 +235,8 @@
     if (!ui || ui.root.hidden) return;
     clearTimeout(timer);
     clearTimeout(tuck);
+    peekTimers.forEach(clearTimeout);
+    peekTimers = [];
     unpeek();
     state = "open";
     ui.rail.classList.add("kd-out");
@@ -255,6 +261,8 @@
     clearTimeout(timer);
     clearTimeout(tuck);
     timer = tuck = 0;
+    peekTimers.forEach(clearTimeout);
+    peekTimers = [];
     if (!ui) return;
     if (!veilHeld) ui.veil.hidden = true;
     state = "closed";
@@ -265,21 +273,32 @@
   function unpeek() {
     if (!ui) return;
     ui.rail.classList.remove("kd-peek");
-    if (peeking) peeking.box.classList.remove("kd-peeking");
-    peeking = null;
+    peeking.forEach(function (p) { p.box.classList.remove("kd-peeking"); });
+    peeking = [];
   }
+  /** Show attachment a's chip in a peek for ms: a new peek, or one already out joined (and kept out at least that
+   *  long: each call has its own timer, and the tray goes in when the last of them is up). */
   function peek(a, ms) {
     if (!ui || ui.root.hidden || state === "open" || press) return;
-    clearTimeout(timer);
-    clearTimeout(tuck);
-    unpeek();
-    peeking = a;
-    a.box.classList.add("kd-peeking");
-    ui.rail.classList.add("kd-peek");
-    void ui.rail.offsetWidth;             // laid out closed first, so a dock just put on the page still slides
-    ui.rail.classList.add("kd-out");
-    state = "peek";
-    timer = setTimeout(close, ms > 0 ? ms : PEEK_MS);
+    if (state !== "peek") {
+      clearTimeout(tuck);                 // a peek still sliding in: its look ends now, and this one starts
+      unpeek();
+    }
+    if (peeking.indexOf(a) < 0) {
+      peeking.push(a);
+      a.box.classList.add("kd-peeking");
+    }
+    var id = setTimeout(function () {
+      peekTimers = peekTimers.filter(function (t) { return t !== id; });
+      if (!peekTimers.length && state === "peek") close();
+    }, ms > 0 ? ms : PEEK_MS);
+    peekTimers.push(id);
+    if (state !== "peek") {
+      ui.rail.classList.add("kd-peek");
+      void ui.rail.offsetWidth;           // laid out closed first, so a dock just put on the page still slides
+      ui.rail.classList.add("kd-out");
+      state = "peek";
+    }
     changed("peek", true);
   }
   /** The tap on the veil is over: the veil goes, unless the tray was opened again meanwhile. */
@@ -352,10 +371,16 @@
     if (i < 0) return;
     items.splice(i, 1);
     listeners = listeners.filter(function (l) { return l.a !== a; });
-    if (peeking === a) close();
+    var p = peeking.indexOf(a);
+    if (p >= 0) {
+      peeking.splice(p, 1);               // its timers stay: the peek's end doesn't move
+      if (!peeking.length) close();
+    }
     a.box.remove();
     a.dead = true;
     if (items.length) refresh(); else if (!keep) teardown();
+    // the others still out, the tray narrower (not once the peek has closed and is only sliding in)
+    if (p >= 0 && peeking.length && ui && state === "peek") changed("peek", true);
   }
   /** The drawn part of the tab where it will be once the tray's slide is done (see where()). The rail is the tab and
    *  the tray side by side, against the edge: closed, only the tab is on the screen; out, all of it, offsetWidth
@@ -478,7 +503,7 @@
     ".kd-item{flex:none;display:flex}",
     ".kd-item>*{position:relative!important;left:auto!important;right:auto!important;top:auto!important;",
     "bottom:auto!important;margin:0!important;z-index:auto!important}",
-    ".kd-peek .kd-item:not(.kd-peeking){display:none}",            // a peek shows its own chip only
+    ".kd-peek .kd-item:not(.kd-peeking){display:none}",            // a peek shows the peeking chips only
     // dragged past the middle: a bar pulses on the edge the tab will snap to
     ".kd-hint{position:fixed;z-index:9000;width:6px;height:58px;background:var(--kd-accent);",
     "box-shadow:0 0 10px var(--kd-accent);animation:kd-pulse .8s ease-in-out infinite alternate}",

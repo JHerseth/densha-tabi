@@ -164,22 +164,27 @@ game on the card, so two games make one tab instead of a chip in each bottom cor
 never edit it here; to take a newer one, copy it over whole and update this note (the test `tests/dock.test.js`
 checks the sha256 below). Its API (`window.EdgeDock`, version 1) is described at the top of the file.
 
-- Copied from kanpeki-garden commit `319b602`; sha256
-  `762e7fddb258f837a9e98cfafe189499c09138283d0568efb39fb58d93d5cfa3`.
+- Copied from kanpeki-garden commit `d3fa399`; sha256
+  `e2e7e4ae4f50a43d6197886728b801790f32b379f8d6bdcfb92aeeed4b1178bd`.
 - The build (`scripts/bundle.js`, run by `build.sh`) writes `_densha.js` as a one-line header, `dock.js`, then
   `densha.js`, so `window.EdgeDock` is there when the game mounts. The header repeats the `DT_VERSION` stamp, since
   the desktop add-on and `apkg_version.py` read the version from the file's first 8 KB; releases stamp both.
 - Each game's copy runs; the first puts the API on `window`, the others use it, so the dock works the same with
-  this game alone on a card or with others, in either load order.
+  this game alone on a card or with others, in either load order. Since the first copy to run is the one every
+  game uses, deploy a Kanpeki Garden `_garden.js` with this dock (commit `d3fa399` or later) together with, or
+  before, this `_densha.js`: an older garden copy running first would bring its older dock (one peek at a time).
 - The train attaches as `id: "densha-tabi"`, `order: 10`: after Kanpeki Garden's chip (order 0, nearest the tab).
   The attachment detaches by itself when the slot leaves (the next card).
 - A paying card peeks the tray out with the train chip for as long as the bubble shows (and the chip's bump after
-  it). If another game on the card peeks after it, theirs shows instead; the bubble still points at the tab.
+  it). Another game's peek on the same card joins it: both chips show, in their order, and the tray stays out
+  until the later of the two ends.
 - The bubble is placed from the handle's `where()`: beside the tab on its edge's side, centred on it, when it fits
   there unwrapped; otherwise (a peeking tray pushes the tab inward) above the tab, or below it when there is more
   room there, against that edge of the screen. Always fully on the screen, its pointer at the tab, over the tray
-  (z-index 9001). It is placed again on every dock event (the tab dragged or snapped over, the tray sliding) and
-  on a resize, and hides while the dock is hidden. It shrinks towards the tab.
+  (z-index 9001). It is placed again on every dock event and on a resize, and hides while the dock is hidden: when
+  the tab moves (dragged, snapped over, a resize) it is placed afresh; on the tray's own changes (another chip
+  joining the peek, the tray opened or closed) it keeps the place it was given first (beside, above or below) and
+  only follows the tab along it, so it doesn't jump. It shrinks towards the tab.
 - Stamps waiting (「🚉 N」): `notify(true)` puts the dot on the tab; `notify(false)` once there are none.
 - The game's own full-screen view calls `cover(true)` while open and `cover(false)` on closing; Kanpeki Garden does
   the same for its view. The old rule (`html.kg-open` hides the chip and bubble) stays for the corner chip and an
