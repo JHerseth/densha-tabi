@@ -18,7 +18,8 @@ for f in addon/*; do [ -f "$f" ] && cp "$f" "$TMP/"; done
 # the game itself, with this version stamped in, so the add-on can install and update it
 stamp() { sed "s/var DT_VERSION = \"dev\";/var DT_VERSION = \"$VER\";/" media/_densha.js; }
 stamp > "$TMP/_densha.js"
-grep -q "DT_VERSION = \"$VER\"" "$TMP/_densha.js"
+# both stamps: the header's (where the add-on looks) and the game's own
+[ "$(grep -c "var DT_VERSION = \"$VER\";" "$TMP/_densha.js")" -eq 2 ]
 python3 -c 'import json,sys; m=json.load(open("addon/manifest.json",encoding="utf-8")); m["human_version"]=sys.argv[1]; json.dump(m,open(sys.argv[2],"w",encoding="utf-8"),ensure_ascii=False)' "$VER" "$TMP/manifest.json"
 mkdir -p dist
 rm -f "$ADDON"
