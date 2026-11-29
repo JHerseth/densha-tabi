@@ -25,20 +25,25 @@ const px = (v) => parseFloat(v);
 function paidAlready() { const stored = {}; card(stored, 5, { now }); return stored; }
 /** The tab placed on `side` with its middle at share y of the screen's height, for the next card. */
 function placed(stored, side, y) { stored[PLACE_KEY] = JSON.stringify({ side, y }); return stored; }
-/** Another game's copy of dock.js run on the page, and its chip attached as Kanpeki Garden attaches its own. */
-function garden(win) {
+/** Another game's copy of dock.js run on the page, and its chip attached as Kanpeki Garden attaches its own; like the
+ *  garden, it peeks its chip out for 2.5 s when the card pays it (pays). */
+function garden(win, pays = true) {
   const slot = new Node("div");
   slot.id = "kg";
   win.document.body.append(slot);
   vm.runInContext(DOCK, win);
   const chip = win.document.createElement("button");
   chip.className = "kg-chip";
-  return win.EdgeDock.attach({ id: "kanpeki-garden", chip, order: 0, label: "にわの タブ", slot });
+  const handle = win.EdgeDock.attach({ id: "kanpeki-garden", chip, order: 0, label: "にわの タブ", slot });
+  if (pays) handle.peek(2500);
+  return handle;
 }
-/** The bubble's laid-out size, for the next pages (the fake DOM lays nothing out); undo() puts it back. */
-function measured(w, h) {
-  const size = (v) => ({ configurable: true, get() { return this.classList.contains("dt-bubble") ? v : undefined; } });
-  Object.defineProperty(Node.prototype, "offsetWidth", size(w));
+/** The bubble's laid-out size w x h and the dock's rail's width (the tab and the tray side by side, as a peek lays
+ *  them out), for the next pages (the fake DOM lays nothing out); undo() puts it back. */
+function measured(w, h, rail) {
+  const size = (b, r) => ({ configurable: true,
+    get() { return this.classList.contains("dt-bubble") ? b : this.classList.contains("kd-rail") ? r : undefined; } });
+  Object.defineProperty(Node.prototype, "offsetWidth", size(w, rail));
   Object.defineProperty(Node.prototype, "offsetHeight", size(h));
   return () => { delete Node.prototype.offsetWidth; delete Node.prototype.offsetHeight; };
 }
@@ -125,6 +130,30 @@ test("a bubble too wide to sit beside the tab goes above it, or below it near th
   } finally { undo(); }
 });
 
+test("with the tray peeking (the tab pushed in) the bubble goes above it; the tray's changes keep it there", () => {
+  const undo = measured(280, 110, 167);                            // the rail: the tab 44 + the tray with one chip
+  try {
+    const w = card({}, 5, { now, before(x) { x.g = garden(x, false); } });
+    const b = bubbleOf(w);
+    // the tab's drawn part, beside the peeking tray: x 360 - 167 + 16 = 209 .. 237; no room left of it for 280
+    assert.ok(b.classList.contains("dt-bto-d"));
+    assert.equal(px(b.style.left), 360 - 12 - 280);
+    assert.equal(px(b.style.top), 670 - 12 - 110);
+    assert.equal(b.style.getPropertyValue("--px"), (223 - 68) + "px");
+    // the tray goes in (the garden closes it): there'd be room beside the tab now, but the bubble stays put and
+    // only its pointer follows the tab
+    w.g.close();
+    assert.ok(!isOut(w));
+    assert.ok(b.classList.contains("dt-bto-d"));
+    assert.equal(px(b.style.left), 68);
+    assert.equal(px(b.style.top), 548);
+    assert.equal(b.style.getPropertyValue("--px"), (280 - 24) + "px");
+    // the tab itself moving places it afresh
+    w.EdgeDock.reset();
+    assert.ok(b.classList.contains("dt-bto-r"));
+  } finally { undo(); }
+});
+
 test("the bubble follows the tab: dragged over to the left edge, it moves there too", () => {
   const w = card({}, 5, { now });
   const tab = one(w, "kd-tab");
@@ -176,6 +205,23 @@ test("with Kanpeki Garden on the card: one dock, the garden's chip first, in eit
   assert.equal(bubbleOf(w2).hidden, true);
   g.cover(false);
   assert.equal(bubbleOf(w2).hidden, false);
+});
+
+test("both games paying on one card: their peeks join, both chips show until the later end, in either load order", () => {
+  const peeking = (x) => one(x, "kd-tray").children.filter((n) => n.classList.contains("kd-peeking"))
+    .map((n) => n.children[0].className.split(" ")[0]);
+  for (const trainFirst of [true, false]) {
+    const w = trainFirst ? card({}, 5, { now }) : card({}, 5, { now, before(x) { garden(x); } });
+    if (trainFirst) garden(w);
+    assert.ok(isOut(w) && one(w, "kd-rail").classList.contains("kd-peek"));
+    assert.deepEqual(peeking(w), ["kg-chip", "dt-chip"]);          // the garden's +1 and the train, side by side
+    w.wait(2600);                                                  // past the garden's 2.5 s
+    assert.ok(isOut(w));
+    assert.deepEqual(peeking(w), ["kg-chip", "dt-chip"]);
+    assert.ok(bubbleOf(w).classList.contains("dt-bto-r"));
+    w.wait(1200);                                                  // past the train's 3.7 s
+    assert.ok(!isOut(w));
+  }
 });
 
 test("the next card: the old slot's chip leaves the dock with it, the new one takes its place", () => {

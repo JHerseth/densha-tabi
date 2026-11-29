@@ -108,7 +108,8 @@ sample deck brings them); otherwise the game uses the phone's font.
 - It can share a card with other card games (it uses `#densha`, `dt-` classes and the `densha-tabi` storage key).
   With [Kanpeki Garden](https://github.com/JHerseth/kanpeki-garden) on the same card the two chips share one tab
   (the shared edge dock, `dock.js`), the garden's first. A card that pays slides the train chip out for a moment
-  and shows how far the train went next to the tab; a dot on the tab means stamps are waiting.
+  and shows how far the train went next to the tab; a dot on the tab means stamps are waiting. Update the garden
+  to a version with the same dock at the same time (see [DESIGN.md](DESIGN.md#the-edge-dock)).
 - `data-dock="off"` on the slot puts the chip back in the bottom-left corner, without the tab.
 
 ### Test mode
@@ -123,7 +124,7 @@ It changes the real save, so use it in a test profile only.
 - `densha.js` is the whole game (one dependency-free IIFE). `sh scripts/build.sh` first refreshes its line data
   from `lines.json` (the block between `LINES-DATA:BEGIN/END`; edit `lines.json`, not that block), then writes
   `media/_densha.js`: `dock.js` (the edge dock shared with Kanpeki Garden, a byte-for-byte copy of
-  [its `dock.js`](https://github.com/JHerseth/kanpeki-garden/blob/main/dock.js) at commit `319b602`; never edit it
+  [its `dock.js`](https://github.com/JHerseth/kanpeki-garden/blob/main/dock.js) at commit `d3fa399`; never edit it
   here, see [DESIGN.md](DESIGN.md#the-edge-dock)) followed by `densha.js`. The lines to buy are described in
   [LINES.md](LINES.md).
 - Tests: `node --test` (Node 20+; `tests/harness.js` is a tiny fake DOM + localStorage running the script in `node:vm`),
@@ -131,10 +132,10 @@ It changes the real save, so use it in a test profile only.
 - Preview: open `preview.html` in a browser (works from `file://`). It stubs `window.ankidroid`, shows a fake card
   back with the slot, and the strip at the top answers N cards (each a new card swap, as in AnkiDroid), sets the
   CardID and moves the day. `?dev=1` adds `data-dev`; `?strip=none` hides the strip; `?garden=<url of _garden.js>`
-  puts [Kanpeki Garden](https://github.com/JHerseth/kanpeki-garden) on the same card to check the two games coexist;
-  `?dock=off` sets `data-dock="off"`; `?desktop=1` plays desktop Anki with the add-on (no `ankidroid`, the add-on's
-  store and card id defined before each card's script; use a desktop-sized window). For the fonts, put copies of
-  `_kleeone-*.ttf` next to it.
+  puts [Kanpeki Garden](https://github.com/JHerseth/kanpeki-garden) on the same card to check the two games coexist
+  (its script first; `&first=densha` for the other order); `?dock=off` sets `data-dock="off"`; `?desktop=1` plays
+  desktop Anki with the add-on (no `ankidroid`, the add-on's store and card id defined before each card's script;
+  use a desktop-sized window). For the fonts, put copies of `_kleeone-*.ttf` next to it.
 - Screenshots: `node scripts/shots.mjs [name-filter]` drives headless Chromium at 360×740 (DPR 2) through a set of
   scenes into `out/screens/` (gitignored); `scripts/shot.mjs` takes a single shot of any URL.
 - The sample deck: `anki/` holds its note type (templates, CSS) and notes; `scripts/anki_setup.py --profile NAME`

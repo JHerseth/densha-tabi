@@ -342,6 +342,30 @@ class ReleaseStampTest(unittest.TestCase):
         self.assertIn('var DT_VERSION = "dev";', text)
         self.assertEqual(S.script_version(text), "dev")
 
+    def test_the_built_file_carries_its_stamp_where_the_add_on_reads_it(self):
+        # _densha.js starts with dock.js (bigger than the 8 KB script_version reads), so its one-line header repeats
+        # the stamp; a release stamps both (release.sh's sed: each line's first match)
+        import shutil
+        import subprocess
+        import tempfile
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is needed to build _densha.js")
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "_densha.js")
+            subprocess.run([node, os.path.join(ROOT, "scripts", "bundle.js"), out], check=True)
+            with open(out, encoding="utf-8") as f:
+                built = f.read()
+        self.assertTrue(built.startswith("/* でんしゃ たび"))
+        self.assertGreater(built.index("function mount(slot)"), 8192)
+        self.assertEqual(S.script_version(built), "dev")
+        stamped = "\n".join(line.replace('var DT_VERSION = "dev";', 'var DT_VERSION = "1.4.0";', 1)
+                            for line in built.split("\n"))
+        self.assertEqual(S.script_version(stamped), "1.4.0")
+        self.assertEqual(stamped.count('var DT_VERSION = "1.4.0";'), 2)
+        self.assertTrue(S.is_newer("1.5.0", S.script_version(stamped)))
+        self.assertFalse(S.is_newer("1.3.0", S.script_version(stamped)))
+
 
 class ReviewFixesTest(unittest.TestCase):
     def test_apply_replaces_an_installed_dev_build_but_profile_open_doesnt(self):

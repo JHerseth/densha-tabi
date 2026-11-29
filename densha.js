@@ -1485,7 +1485,7 @@
     var s = ctx.s, a = ev.arrivals, last = a[a.length - 1], l = lineOf(ev.line), from, to, f0, f1;
     if (last) { to = last.station; from = last.from; f0 = a.length > 1 ? 0 : ev.from.step / ev.from.seg; f1 = 1; }
     else { from = ev.from.station; to = nextOf(l, ev.from); f0 = ev.from.step / ev.from.seg; f1 = ev.to.step / ev.to.seg; }
-    var b = el("div", "dt-bubble" + (last ? " dt-barr" : ""));
+    var b = el("div", "dt-bubble tappable" + (last ? " dt-barr" : ""));     // tappable: not a tap on the card
     b.style.setProperty("--lc", colorOn(l, to));
     if (l.type !== "japan") b.append(htmlEl("div", "dt-bln", "<i></i>" + l.name));
     var line = el("div", "dt-bline"), track = el("span", "dt-btrack"), dot2 = el("i", "dt-bdot dt-bdot2");
@@ -1506,21 +1506,23 @@
     }
     b.addEventListener("click", function (e) { if (e && e.stopPropagation) e.stopPropagation(); gone(); if (!s.locked) openGame(ctx); });
     ctx.slot.append(b);
-    // docked: next to the tab, and again whenever the tab moves or the tray slides (the handle's events), or the
-    // screen turns
-    var dock = ctx.dock, off = null;
-    function place() { placeBubble(b, dock.where()); }
+    // docked: next to the tab, and again after each of the dock's changes (the handle's events) or a resize. The
+    // tab moving (or the screen) places it afresh; the tray's own changes (a chip joining the peek, opened, closed)
+    // keep the place it has (beside, above or below) and follow the tab along it, so it doesn't jump about.
+    var dock = ctx.dock, off = null, to = null;
+    function place(fresh) { to = placeBubble(b, dock.where(), fresh ? null : to); }
+    function replace() { place(true); }
     if (dock) {
       b.classList.add("dt-bdock");
-      place();
-      off = dock.on(function () { place(); });
-      if (g.addEventListener) g.addEventListener("resize", place);
+      place(true);
+      off = dock.on(function (type) { place(type === "move" || type === "show"); });
+      if (g.addEventListener) g.addEventListener("resize", replace);
     }
     function gone() {
       b.remove();
       if (off) off();
       off = null;
-      if (dock && g.removeEventListener) g.removeEventListener("resize", place);
+      if (dock && g.removeEventListener) g.removeEventListener("resize", replace);
     }
     var still = reduced();
     g.setTimeout(function () { track.style.setProperty("--f", f1.toFixed(3)); if (last) dot2.classList.add("dt-bping"); }, still ? 0 : 450);
@@ -1532,25 +1534,29 @@
   }
   /** Put the bubble b next to the dock's tab (w: the handle's where()), always fully on the screen, its pointer at
    *  the tab: beside the tab, on its edge's side, when it fits there unwrapped; else above it (below when there is
-   *  more room there), against that edge of the screen. Hidden while the dock is (a full-screen view is open). */
-  function placeBubble(b, w) {
+   *  more room there), against that edge of the screen. keep: the place it had ("r"/"l" beside, "d" above, "u"
+   *  below), kept if it still fits beside or is above/below. Hidden while the dock is (a full-screen view is open).
+   *  Returns the place it was given (keep while hidden). */
+  function placeBubble(b, w, keep) {
     var r = w && w.rect;
     b.hidden = !r || !w.shown;
-    if (b.hidden) return;
+    if (b.hidden) return keep;
     var de = doc.documentElement, W = g.innerWidth || de.clientWidth || 0, H = g.innerHeight || de.clientHeight || 0;
     var M = 12, GAP = 12, right = w.side !== "left";     // M: kept this far inside the screen, as the tab is
     b.style.maxWidth = Math.max(0, W - 2 * M) + "px";
     var bw = Math.min(b.offsetWidth || BUBBLE_W, W - 2 * M), bh = b.offsetHeight || BUBBLE_H;
     var cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, x, y, to, px, py;
     function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
-    if (bw <= (right ? r.left : W - r.right) - GAP - M) {
+    var beside = bw <= (right ? r.left : W - r.right) - GAP - M;
+    if (keep === "r" || keep === "l") keep = beside ? null : "";      // beside again if it still fits there
+    if (beside && keep !== "d" && keep !== "u") {
       to = right ? "r" : "l";
       x = right ? r.left - GAP - bw : r.right + GAP;
       y = clamp(cy - bh / 2, M, H - M - bh);
       px = right ? bw : 0;
       py = clamp(cy - y, 20, bh - 20);
     } else {
-      var up = r.top - GAP - bh >= M || r.top > H - r.bottom;
+      var up = keep ? keep === "d" : r.top - GAP - bh >= M || r.top > H - r.bottom;
       to = up ? "d" : "u";
       x = right ? W - M - bw : M;
       y = clamp(up ? r.top - GAP - bh : r.bottom + GAP, M, H - M - bh);
@@ -1564,6 +1570,7 @@
     b.style.setProperty("--px", Math.round(px) + "px");
     b.style.setProperty("--py", Math.round(py) + "px");
     b.style.transformOrigin = Math.round(cx - x) + "px " + Math.round(cy - y) + "px";     // it shrinks into the tab
+    return to;
   }
 
   // ---- the game ---------------------------------------------------------------------------------
